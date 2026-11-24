@@ -45,7 +45,7 @@ go run ./cmd/gtg-bench --resume reports/previous/report.json
 go run ./cmd/gtg-bench --fast --workers 2 --no-python
 ```
 
-`--fast` is a focused, hot-cache smoke comparison through 1 MiB and adds GTG MTProto Seal/Open samples at the same body sizes. `--full` covers 16 B through 64 MiB with both hot and cold cache conditions for AES-IGE and adds GTG MTProto Seal/Open samples. Every run writes `report.json`, `report.md`, and raw `samples.csv` to a timestamped `reports/` directory unless output paths are supplied. Press Ctrl-C to stop after the active measurement: a partial JSON report is saved. Resume it in place with `--resume`; completed raw samples are retained and not repeated.
+`--fast` is a focused, hot-cache smoke comparison through 1 MiB and adds GTG MTProto Seal/Open samples at the same body sizes. `--full` covers 16 B through 64 MiB with both hot and cold cache conditions for AES-IGE and adds GTG MTProto Seal/Open samples. Every run writes `report.json`, `report.md`, and raw `samples.csv` to a timestamped `reports/` directory unless output paths are supplied. Every paired AES sample carries `pair_target` in JSON and CSV; each comparator gets an independent ABBA/BAAB series, so raw pair ratios can be reconstructed without cross-target reuse. Press Ctrl-C to stop after the active measurement: a partial JSON report is saved. Resume it in place with `--resume`; completed raw samples are retained and not repeated. Legacy reports without `pair_target` remain readable but cannot be resumed or used for paired summaries.
 
 ## Text screenshot
 

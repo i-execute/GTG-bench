@@ -21,6 +21,7 @@
 - Added GTG-only bounded MTProto Seal/Open operation rows for every benchmark body size. These rows use the public MTProto core API, are local samples only, and are never cross-library rankings.
 - Added Markdown operation-row summaries and CSV/JSON operation labels, plus unit coverage for timer calibration and Seal/Open execution.
 - Added context cancellation, atomic partial JSON checkpoints, report-schema/mode validation, sample-key de-duplication, and `--resume` in-place continuation. The completion test proves canceled samples resume without duplicate keys.
+- Corrected paired sample identity. Report format v2 stores `pair_target` in JSON and CSV, includes it in de-duplication, rebuilds paired ratios only within that target, and rejects legacy reports for resume. Regression anchors require 672 fast and 6,480 full samples when three qualified comparators are present.
 - Added `--workers N` for GTG-only AES-IGE wall-clock worker groups. Each worker owns its own cipher state; total operations and worker count are retained in raw and Markdown output. Comparator pairs and MTProto operation rows deliberately remain single-worker-only.
 - Linux amd64 KVM smoke runs with Python disabled completed for the normal and two-worker modes and emitted JSON, Markdown, and CSV reports. They are not comparator, Windows, native arm64, or Ryzen results.
 

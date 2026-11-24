@@ -86,7 +86,7 @@ func TestRunResume(t *testing.T) {
 	for index, sample := range resumed.Samples {
 		for prior := 0; prior < index; prior++ {
 			other := resumed.Samples[prior]
-			if sample.Library == other.Library && sample.Operation == other.Operation && sample.Direction == other.Direction && sample.Cache == other.Cache && sample.Size == other.Size && sample.Round == other.Round && sample.Position == other.Position && sample.Order == other.Order {
+			if sample.Library == other.Library && sample.Operation == other.Operation && sample.Direction == other.Direction && sample.Cache == other.Cache && sample.Size == other.Size && sample.Round == other.Round && sample.Position == other.Position && sample.Order == other.Order && sample.Workers == other.Workers && sample.PairTarget == other.PairTarget {
 				t.Fatal("duplicate resumed sample")
 			}
 		}
@@ -108,10 +108,10 @@ func TestVerdictBoundaries(t *testing.T) {
 func pairSamples(library string, gtg []int64, other []int64) []Sample {
 	output := make([]Sample, 0, len(gtg)*4)
 	for round := range gtg {
-		output = append(output, Sample{Library: "GTG", Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 1, Order: "ABBA", ElapsedNS: gtg[round]})
-		output = append(output, Sample{Library: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 2, Order: "ABBA", ElapsedNS: other[round]})
-		output = append(output, Sample{Library: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 3, Order: "ABBA", ElapsedNS: other[round]})
-		output = append(output, Sample{Library: "GTG", Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 4, Order: "ABBA", ElapsedNS: gtg[round]})
+		output = append(output, Sample{Library: "GTG", PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 1, Order: "ABBA", ElapsedNS: gtg[round]})
+		output = append(output, Sample{Library: library, PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 2, Order: "ABBA", ElapsedNS: other[round]})
+		output = append(output, Sample{Library: library, PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 3, Order: "ABBA", ElapsedNS: other[round]})
+		output = append(output, Sample{Library: "GTG", PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 4, Order: "ABBA", ElapsedNS: gtg[round]})
 	}
 	return output
 }

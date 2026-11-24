@@ -28,6 +28,7 @@ const (
 
 type Sample struct {
 	Library    string    `json:"library"`
+	PairTarget string    `json:"pair_target,omitempty"`
 	Operation  string    `json:"operation"`
 	Direction  Direction `json:"direction"`
 	Cache      CacheMode `json:"cache"`
@@ -52,6 +53,7 @@ type Qualification struct {
 
 type PairResult struct {
 	Library       string    `json:"library"`
+	PairTarget    string    `json:"pair_target"`
 	Direction     Direction `json:"direction"`
 	Cache         CacheMode `json:"cache"`
 	Size          int       `json:"size"`
@@ -81,19 +83,21 @@ type Environment struct {
 }
 
 type Report struct {
-	Schema         string          `json:"schema"`
-	Started        time.Time       `json:"started"`
-	Finished       time.Time       `json:"finished"`
-	Mode           Mode            `json:"mode"`
-	Workers        int             `json:"workers"`
-	Environment    Environment     `json:"environment"`
-	Qualifications []Qualification `json:"qualifications"`
-	Samples        []Sample        `json:"samples"`
-	Pairs          []PairResult    `json:"pairs"`
-	Warnings       []string        `json:"warnings"`
-	Methodology    string          `json:"methodology"`
-	Resumed        bool            `json:"resumed,omitempty"`
-	ResumeCount    int             `json:"resume_count,omitempty"`
+	Schema            string          `json:"schema"`
+	ReportFormat      string          `json:"report_format"`
+	PairingGuaranteed bool            `json:"pairing_guaranteed"`
+	Started           time.Time       `json:"started"`
+	Finished          time.Time       `json:"finished"`
+	Mode              Mode            `json:"mode"`
+	Workers           int             `json:"workers"`
+	Environment       Environment     `json:"environment"`
+	Qualifications    []Qualification `json:"qualifications"`
+	Samples           []Sample        `json:"samples"`
+	Pairs             []PairResult    `json:"pairs"`
+	Warnings          []string        `json:"warnings"`
+	Methodology       string          `json:"methodology"`
+	Resumed           bool            `json:"resumed,omitempty"`
+	ResumeCount       int             `json:"resume_count,omitempty"`
 }
 
 type Options struct {

@@ -4,11 +4,13 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func ReadJSON(path string) (Report, error) {
@@ -20,8 +22,15 @@ func ReadJSON(path string) (Report, error) {
 	if err := json.Unmarshal(data, &report); err != nil {
 		return Report{}, err
 	}
-	if report.Schema != "gtg-bench/v1" {
+	if report.Schema != "gtg-bench/v1" && report.Schema != "gtg-bench/v2" {
 		return Report{}, fmt.Errorf("unsupported report schema %q", report.Schema)
+	}
+	if report.Schema == "gtg-bench/v1" || report.ReportFormat == "" {
+		report.ReportFormat = "gtg-bench/v1"
+		report.PairingGuaranteed = false
+		report.Warnings = append(report.Warnings, "pairing not guaranteed: this legacy report has no pair_target identity and is excluded from paired summaries")
+	} else if report.ReportFormat != "gtg-bench/v2" || !report.PairingGuaranteed {
+		return Report{}, fmt.Errorf("unsupported report format %q", report.ReportFormat)
 	}
 	if report.Mode != Fast && report.Mode != Full {
 		return Report{}, fmt.Errorf("unsupported report mode %q", report.Mode)
@@ -64,11 +73,15 @@ func WriteMarkdown(path string, report Report) error {
 	for _, qualification := range report.Qualifications {
 		builder.WriteString(fmt.Sprintf("| %s | %t | %t | %s | %s |\n", escapeCell(qualification.Library), qualification.Available, qualification.Qualified, escapeCell(qualification.Version), escapeCell(qualification.Reason)))
 	}
-	builder.WriteString("\n## Paired results\n\nThe ratio is GTG time divided by comparator time. Faster requires the complete 95% paired-ratio interval below 0.97. Slower requires it above 1.03. All other rows are parity.\n\n")
-	builder.WriteString("| Comparator | Direction | Cache | Size | Ratio | 95% CI | Verdict | Flags |\n|---|---|---|---:|---:|---:|---|---|\n")
-	for _, result := range report.Pairs {
-		flags := strings.Trim(strings.Join([]string{result.Noise, result.Drift}, "; "), "; ")
-		builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %.4f | [%.4f, %.4f] | %s | %s |\n", escapeCell(result.Library), result.Direction, result.Cache, humanBytes(result.Size), result.GeometricMean, result.CILow, result.CIHigh, result.Verdict, escapeCell(flags)))
+	if report.PairingGuaranteed {
+		builder.WriteString("\n## Paired results\n\nThe ratio is GTG time divided by comparator time. Faster requires the complete 95% paired-ratio interval below 0.97. Slower requires it above 1.03. All other rows are parity.\n\n")
+		builder.WriteString("| Comparator | Direction | Cache | Size | Ratio | 95% CI | Verdict | Flags |\n|---|---|---|---:|---:|---:|---|---|\n")
+		for _, result := range report.Pairs {
+			flags := strings.Trim(strings.Join([]string{result.Noise, result.Drift}, "; "), "; ")
+			builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %.4f | [%.4f, %.4f] | %s | %s |\n", escapeCell(result.Library), result.Direction, result.Cache, humanBytes(result.Size), result.GeometricMean, result.CILow, result.CIHigh, result.Verdict, escapeCell(flags)))
+		}
+	} else {
+		builder.WriteString("\n## Paired results\n\nPairing is not guaranteed for this legacy report. It is excluded from paired summaries and copyable Markdown results.\n")
 	}
 	builder.WriteString("\n## GTG operation samples\n\n| Operation | Direction | Cache | Size | Median ns/op | Iterations | Workers | Samples |\n|---|---|---|---:|---:|---:|---:|---:|\n")
 	for _, row := range operationRows(report.Samples) {
@@ -87,6 +100,99 @@ func WriteMarkdown(path string, report Report) error {
 	return os.WriteFile(path, []byte(builder.String()), 0600)
 }
 
+func ReadCSV(path string) (Report, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return Report{}, err
+	}
+	defer file.Close()
+	reader := csv.NewReader(file)
+	header, err := reader.Read()
+	if err != nil {
+		return Report{}, err
+	}
+	columns := make(map[string]int, len(header))
+	for index, value := range header {
+		columns[value] = index
+	}
+	required := []string{"library", "operation", "direction", "cache", "size", "round", "position", "order", "elapsed_ns", "iterations", "workers", "checksum", "at"}
+	for _, name := range required {
+		if _, ok := columns[name]; !ok {
+			return Report{}, fmt.Errorf("CSV is missing %s", name)
+		}
+	}
+	hasTarget := false
+	if _, ok := columns["pair_target"]; ok {
+		hasTarget = true
+	}
+	report := Report{Schema: "gtg-bench/v1", ReportFormat: "gtg-bench/v1", PairingGuaranteed: false, Workers: 1}
+	if hasTarget {
+		report.Schema = "gtg-bench/v2"
+		report.ReportFormat = "gtg-bench/v2"
+		report.PairingGuaranteed = true
+	}
+	for {
+		record, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return Report{}, err
+		}
+		if len(record) != len(header) {
+			return Report{}, fmt.Errorf("CSV record has %d columns, want %d", len(record), len(header))
+		}
+		integer := func(name string) (int, error) { return strconv.Atoi(record[columns[name]]) }
+		signed := func(name string) (int64, error) { return strconv.ParseInt(record[columns[name]], 10, 64) }
+		unsigned := func(name string) (uint64, error) { return strconv.ParseUint(record[columns[name]], 10, 64) }
+		size, err := integer("size")
+		if err != nil {
+			return Report{}, err
+		}
+		round, err := integer("round")
+		if err != nil {
+			return Report{}, err
+		}
+		position, err := integer("position")
+		if err != nil {
+			return Report{}, err
+		}
+		elapsed, err := signed("elapsed_ns")
+		if err != nil {
+			return Report{}, err
+		}
+		iterations, err := integer("iterations")
+		if err != nil {
+			return Report{}, err
+		}
+		workers, err := integer("workers")
+		if err != nil {
+			return Report{}, err
+		}
+		checksum, err := unsigned("checksum")
+		if err != nil {
+			return Report{}, err
+		}
+		at, err := time.Parse("2006-01-02T15:04:05.999999999Z", record[columns["at"]])
+		if err != nil {
+			return Report{}, err
+		}
+		sample := Sample{Library: record[columns["library"]], Operation: record[columns["operation"]], Direction: Direction(record[columns["direction"]]), Cache: CacheMode(record[columns["cache"]]), Size: size, Round: round, Position: position, Order: record[columns["order"]], ElapsedNS: elapsed, Iterations: iterations, Workers: workers, Checksum: checksum, At: at}
+		if hasTarget {
+			sample.PairTarget = record[columns["pair_target"]]
+		}
+		report.Samples = append(report.Samples, sample)
+		if workers > report.Workers {
+			report.Workers = workers
+		}
+	}
+	report.Mode = modeFromSamples(report.Samples)
+	if !report.PairingGuaranteed {
+		report.Warnings = append(report.Warnings, "pairing not guaranteed: this legacy CSV has no pair_target identity")
+	}
+	return report, nil
+}
+
 func WriteCSV(path string, report Report) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -97,11 +203,11 @@ func WriteCSV(path string, report Report) error {
 	}
 	defer file.Close()
 	writer := csv.NewWriter(file)
-	if err := writer.Write([]string{"library", "operation", "direction", "cache", "size", "round", "position", "order", "elapsed_ns", "iterations", "workers", "checksum", "at"}); err != nil {
+	if err := writer.Write([]string{"library", "pair_target", "operation", "direction", "cache", "size", "round", "position", "order", "elapsed_ns", "iterations", "workers", "checksum", "at"}); err != nil {
 		return err
 	}
 	for _, sample := range report.Samples {
-		if err := writer.Write([]string{sample.Library, sample.Operation, string(sample.Direction), string(sample.Cache), strconv.Itoa(sample.Size), strconv.Itoa(sample.Round), strconv.Itoa(sample.Position), sample.Order, strconv.FormatInt(sample.ElapsedNS, 10), strconv.Itoa(sample.Iterations), strconv.Itoa(sample.Workers), strconv.FormatUint(sample.Checksum, 10), sample.At.Format("2006-01-02T15:04:05.999999999Z")}); err != nil {
+		if err := writer.Write([]string{sample.Library, sample.PairTarget, sample.Operation, string(sample.Direction), string(sample.Cache), strconv.Itoa(sample.Size), strconv.Itoa(sample.Round), strconv.Itoa(sample.Position), sample.Order, strconv.FormatInt(sample.ElapsedNS, 10), strconv.Itoa(sample.Iterations), strconv.Itoa(sample.Workers), strconv.FormatUint(sample.Checksum, 10), sample.At.Format("2006-01-02T15:04:05.999999999Z")}); err != nil {
 			return err
 		}
 	}
@@ -118,6 +224,15 @@ type operationRow struct {
 	Iterations     int
 	Workers        int
 	Count          int
+}
+
+func modeFromSamples(samples []Sample) Mode {
+	for _, sample := range samples {
+		if sample.Size > 1024*1024 || sample.Cache == Cold {
+			return Full
+		}
+	}
+	return Fast
 }
 
 func operationRows(samples []Sample) []operationRow {

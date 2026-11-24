@@ -32,12 +32,14 @@ func Run(options Options) (report Report, err error) {
 		workers = 1
 	}
 	report = Report{
-		Schema:      "gtg-bench/v1",
-		Started:     started,
-		Mode:        mode,
-		Workers:     workers,
-		Environment: DetectEnvironment(),
-		Methodology: "AES-256-IGE and MTProto Seal/Open. Each AES comparator is byte-qualified against GTG ciphertext and reverse-decryption before timing. Timed pairs alternate ABBA and BAAB only in single-worker mode. Small-call iterations are calibrated against the observed timer resolution. All samples are retained. Ratios are GTG elapsed time divided by comparator elapsed time.",
+		Schema:            "gtg-bench/v2",
+		ReportFormat:      "gtg-bench/v2",
+		PairingGuaranteed: true,
+		Started:           started,
+		Mode:              mode,
+		Workers:           workers,
+		Environment:       DetectEnvironment(),
+		Methodology:       "AES-256-IGE and MTProto Seal/Open. Each AES comparator is byte-qualified against GTG ciphertext and reverse-decryption before timing. Timed pairs alternate ABBA and BAAB only in single-worker mode. Small-call iterations are calibrated against the observed timer resolution. All samples are retained. Ratios are GTG elapsed time divided by comparator elapsed time.",
 	}
 	defer func() {
 		report.Finished = time.Now().UTC()
@@ -47,6 +49,9 @@ func Run(options Options) (report Report, err error) {
 		report.Warnings = append(report.Warnings, "parallel worker mode records GTG-only samples; cross-runtime comparator pairs are disabled")
 	}
 	if options.Resume != nil {
+		if options.Resume.ReportFormat != report.ReportFormat || !options.Resume.PairingGuaranteed {
+			return report, fmt.Errorf("resume report does not guarantee paired target identity")
+		}
 		if options.Resume.Schema != report.Schema || options.Resume.Mode != report.Mode || options.Resume.Workers != report.Workers {
 			return report, fmt.Errorf("resume report schema, mode, or worker count does not match this run")
 		}
@@ -168,7 +173,7 @@ func Run(options Options) (report Report, err error) {
 					options.Progress(fmt.Sprintf("%s %s %s: %s", humanBytes(size), direction, cache, "GTG baseline"))
 				}
 				for round := 0; round < rounds; round++ {
-					if hasSample(report.Samples, Sample{Library: "GTG", Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: 0, Order: "baseline"}) {
+					if hasSample(report.Samples, Sample{Library: "GTG", Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: 0, Order: "baseline", Workers: workers}) {
 						continue
 					}
 					elapsed, checksum, runErr := measureGTG(instance, key, iv, size, direction, iterations, cache == Cold, round, workers)
@@ -198,7 +203,7 @@ func Run(options Options) (report Report, err error) {
 							orderName = "BAAB"
 						}
 						for position, side := range order {
-							if hasSample(report.Samples, Sample{Library: side, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: position + 1, Order: orderName}) {
+							if hasSample(report.Samples, Sample{Library: side, PairTarget: library, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: position + 1, Order: orderName, Workers: workers}) {
 								continue
 							}
 							var elapsed int64
@@ -219,7 +224,7 @@ func Run(options Options) (report Report, err error) {
 							if runErr != nil {
 								return report, runErr
 							}
-							report.Samples = append(report.Samples, Sample{Library: side, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: position + 1, Order: orderName, ElapsedNS: elapsed, Iterations: iterations * workers, Workers: workers, Checksum: checksum, At: time.Now().UTC()})
+							report.Samples = append(report.Samples, Sample{Library: side, PairTarget: library, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: position + 1, Order: orderName, ElapsedNS: elapsed, Iterations: iterations * workers, Workers: workers, Checksum: checksum, At: time.Now().UTC()})
 							if err := checkpoint(ctx, options, report); err != nil {
 								return report, err
 							}
@@ -233,6 +238,7 @@ func Run(options Options) (report Report, err error) {
 	if err := appendMTProtoSamples(ctx, &report, options, resolution); err != nil {
 		return report, err
 	}
+	report.Pairs = rebuildPairs(report.Samples)
 	report.Finished = time.Now().UTC()
 	return report, nil
 }
@@ -272,7 +278,7 @@ func appendMTProtoSamples(ctx context.Context, report *Report, options Options, 
 				if direction == Decrypt {
 					operation = "MTProto Open"
 				}
-				if hasSample(report.Samples, Sample{Library: "GTG", Operation: operation, Direction: direction, Cache: Hot, Size: size, Round: round, Position: 0, Order: "mtproto"}) {
+				if hasSample(report.Samples, Sample{Library: "GTG", Operation: operation, Direction: direction, Cache: Hot, Size: size, Round: round, Position: 0, Order: "mtproto", Workers: report.Workers}) {
 					continue
 				}
 				elapsed, checksum, err := measureMTProto(key, size, direction, iterations)
@@ -522,6 +528,30 @@ func sizesFor(mode Mode) []int {
 	return []int{16, 64, 1024, 16 * 1024, 256 * 1024, 1024 * 1024}
 }
 
+func plannedSampleCount(mode Mode, targets, workers int) int {
+	if workers < 1 {
+		workers = 1
+	}
+	sizes := len(sizesFor(mode))
+	rounds := 4
+	caches := 1
+	if mode == Full {
+		rounds = 8
+		caches = 2
+	}
+	baseline := sizes * 2 * caches * rounds
+	if workers > 1 {
+		return baseline
+	}
+	paired := targets * sizes * 2 * caches * rounds * 4
+	mtproto := sizes * 2 * rounds
+	return baseline + paired + mtproto
+}
+
+func expectedSampleCount(mode Mode, qualified int, workers int) int {
+	return plannedSampleCount(mode, qualified, workers)
+}
+
 func iterationsFor(size int, mode Mode) int {
 	target := 2 * 1024 * 1024
 	if mode == Full {
@@ -542,14 +572,14 @@ func iterationsFor(size int, mode Mode) int {
 }
 
 func analyzePair(samples []Sample, library string, direction Direction, cache CacheMode, size, rounds int) PairResult {
-	result := PairResult{Library: library, Direction: direction, Cache: cache, Size: size}
+	result := PairResult{Library: library, PairTarget: library, Direction: direction, Cache: cache, Size: size}
 	for round := 0; round < rounds; round++ {
 		var gtgTotal int64
 		var otherTotal int64
 		var gtgCount int
 		var otherCount int
 		for _, sample := range samples {
-			if sample.Direction != direction || sample.Cache != cache || sample.Size != size || sample.Round != round || sample.Order == "baseline" {
+			if sample.PairTarget != library || sample.Direction != direction || sample.Cache != cache || sample.Size != size || sample.Round != round || sample.Order == "baseline" {
 				continue
 			}
 			if sample.Library == "GTG" {
@@ -576,6 +606,42 @@ func analyzePair(samples []Sample, library string, direction Direction, cache Ca
 	}
 	result.Noise = noiseFlag(result.Ratios)
 	result.Drift = driftFlag(result.Ratios)
+	return result
+}
+
+func rebuildPairs(samples []Sample) []PairResult {
+	type key struct {
+		target    string
+		direction Direction
+		cache     CacheMode
+		size      int
+	}
+	groups := make(map[key]int)
+	for _, sample := range samples {
+		if sample.PairTarget == "" || sample.Operation != "AES-256-IGE" {
+			continue
+		}
+		item := key{target: sample.PairTarget, direction: sample.Direction, cache: sample.Cache, size: sample.Size}
+		if sample.Round+1 > groups[item] {
+			groups[item] = sample.Round + 1
+		}
+	}
+	result := make([]PairResult, 0, len(groups))
+	for item, rounds := range groups {
+		result = append(result, analyzePair(samples, item.target, item.direction, item.cache, item.size, rounds))
+	}
+	sort.Slice(result, func(left, right int) bool {
+		if result[left].Library != result[right].Library {
+			return result[left].Library < result[right].Library
+		}
+		if result[left].Size != result[right].Size {
+			return result[left].Size < result[right].Size
+		}
+		if result[left].Direction != result[right].Direction {
+			return result[left].Direction < result[right].Direction
+		}
+		return result[left].Cache < result[right].Cache
+	})
 	return result
 }
 
@@ -645,7 +711,7 @@ func driftFlag(values []float64) string {
 
 func hasSample(samples []Sample, candidate Sample) bool {
 	for _, sample := range samples {
-		if sample.Library == candidate.Library && sample.Operation == candidate.Operation && sample.Direction == candidate.Direction && sample.Cache == candidate.Cache && sample.Size == candidate.Size && sample.Round == candidate.Round && sample.Position == candidate.Position && sample.Order == candidate.Order {
+		if sample.Library == candidate.Library && sample.Operation == candidate.Operation && sample.Direction == candidate.Direction && sample.Cache == candidate.Cache && sample.Size == candidate.Size && sample.Round == candidate.Round && sample.Position == candidate.Position && sample.Order == candidate.Order && sample.Workers == candidate.Workers && sample.PairTarget == candidate.PairTarget {
 			return true
 		}
 	}
