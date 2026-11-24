@@ -25,7 +25,8 @@ except Exception as error:
     ERRORS["cryptg"] = str(error)
 
 def pattern(length, salt):
-    return bytes((index * 131 + salt) & 255 for index in range(length))
+    period = bytes((index * 131 + salt) & 255 for index in range(256))
+    return (period * ((length + len(period) - 1) // len(period)))[:length]
 
 def library(name):
     if name not in LIBRARIES:
