@@ -67,7 +67,7 @@ go run ./cmd/gtg-bench suite --out reports-v2
 
 ## Method
 
-Before timing, GTG encrypts a deterministic AES-256-IGE vector with a 32-byte key and 32-byte IV. Each Python comparator must produce byte-identical ciphertext and must decrypt that ciphertext back to the original bytes. The check is repeated at every scheduled size before the first timed sample. A failing or unavailable comparator is marked non-comparable and is never ranked.
+Before timing, GTG encrypts a deterministic AES-256-IGE vector with a 32-byte key and 32-byte IV. Each Python comparator must produce ciphertext and reverse-decryption output whose SHA-256 values match GTG's complete expected buffers; this avoids copying huge qualification buffers over the harness pipe. The check is repeated at every scheduled size before the first timed sample. A failing or unavailable comparator is marked non-comparable and is never ranked.
 
 The compared public calls use `bytes` input and the public AES-256-IGE entry points documented in `requirements-manifest.json`:
 

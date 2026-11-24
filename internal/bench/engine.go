@@ -115,16 +115,10 @@ func Run(options Options) (report Report, err error) {
 				if requestErr != nil {
 					qualification.Reason = requestErr.Error()
 				} else if response.OK {
-					candidate, decodeErr := decodeEncoded(response.Ciphertext)
-					openedCandidate, plainErr := decodeEncoded(response.Plaintext)
-					if decodeErr != nil {
-						qualification.Reason = decodeErr.Error()
-					} else if plainErr != nil {
-						qualification.Reason = plainErr.Error()
-					} else if !bytes.Equal(candidate, ciphertext) {
-						qualification.Reason = "ciphertext differs from GTG qualification vector"
-					} else if !bytes.Equal(openedCandidate, plain) {
-						qualification.Reason = "reverse decryption differs from qualification plaintext"
+					if response.CiphertextSHA256 != sha256Hex(ciphertext) {
+						qualification.Reason = "ciphertext digest differs from GTG qualification vector"
+					} else if response.PlaintextSHA256 != sha256Hex(plain) {
+						qualification.Reason = "reverse-decryption digest differs from qualification plaintext"
 					} else {
 						qualification.Qualified = true
 						qualified[library] = true
@@ -365,19 +359,11 @@ func qualifySize(instance *ige.IGE, harness *pythonHarness, library string, key,
 	if !response.OK {
 		return response.Reason
 	}
-	candidate, err := decodeEncoded(response.Ciphertext)
-	if err != nil {
-		return err.Error()
+	if response.CiphertextSHA256 != sha256Hex(expected) {
+		return fmt.Sprintf("ciphertext digest differs from GTG at %d bytes", size)
 	}
-	candidatePlain, err := decodeEncoded(response.Plaintext)
-	if err != nil {
-		return err.Error()
-	}
-	if !bytes.Equal(candidate, expected) {
-		return fmt.Sprintf("ciphertext differs from GTG at %d bytes", size)
-	}
-	if !bytes.Equal(candidatePlain, plain) {
-		return fmt.Sprintf("reverse decryption differs from GTG at %d bytes", size)
+	if response.PlaintextSHA256 != sha256Hex(plain) {
+		return fmt.Sprintf("reverse-decryption digest differs from GTG at %d bytes", size)
 	}
 	return ""
 }
@@ -504,11 +490,11 @@ func measureGTGParallel(key, iv []byte, size int, direction Direction, iteration
 
 func evict(size, slot int) uint64 {
 	length := 8 * 1024 * 1024
-	if size > length/2 {
-		length = size * 2
+	if size > length {
+		length = size
 	}
-	if length > 128*1024*1024 {
-		length = 128 * 1024 * 1024
+	if length > 32*1024*1024 {
+		length = 32 * 1024 * 1024
 	}
 	data := make([]byte, length)
 	var value uint64

@@ -3,7 +3,8 @@ package bench
 import (
 	"bufio"
 	"bytes"
-	"encoding/base64"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,14 +37,14 @@ type harnessRequest struct {
 }
 
 type harnessResponse struct {
-	OK         bool   `json:"ok"`
-	Available  bool   `json:"available"`
-	Version    string `json:"version,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Ciphertext string `json:"ciphertext,omitempty"`
-	Plaintext  string `json:"plaintext,omitempty"`
-	ElapsedNS  int64  `json:"elapsed_ns,omitempty"`
-	Checksum   uint64 `json:"checksum,omitempty"`
+	OK               bool   `json:"ok"`
+	Available        bool   `json:"available"`
+	Version          string `json:"version,omitempty"`
+	Reason           string `json:"reason,omitempty"`
+	CiphertextSHA256 string `json:"ciphertext_sha256,omitempty"`
+	PlaintextSHA256  string `json:"plaintext_sha256,omitempty"`
+	ElapsedNS        int64  `json:"elapsed_ns,omitempty"`
+	Checksum         uint64 `json:"checksum,omitempty"`
 }
 
 func cacheRoot() string {
@@ -239,6 +240,7 @@ func pythonPackageProvenance(path string) []LibraryProvenance {
 	return result
 }
 
-func decodeEncoded(value string) ([]byte, error) {
-	return base64.StdEncoding.DecodeString(value)
+func sha256Hex(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
 }

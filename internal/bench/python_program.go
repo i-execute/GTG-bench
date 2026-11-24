@@ -1,6 +1,6 @@
 package bench
 
-const pythonProgram = `import base64
+const pythonProgram = `import hashlib
 import importlib.metadata
 import json
 import sys
@@ -33,7 +33,7 @@ def library(name):
     return LIBRARIES[name]
 
 def evict(size):
-    block = bytearray(max(8 * 1024 * 1024, min(128 * 1024 * 1024, size * 2)))
+    block = bytearray(max(8 * 1024 * 1024, min(32 * 1024 * 1024, size)))
     value = 0
     for index in range(0, len(block), 64):
         block[index] = (index * 17 + 3) & 255
@@ -51,7 +51,7 @@ def qualify(request):
     try:
         ciphertext = encrypt(plain, key, iv)
         opened = decrypt(ciphertext, key, iv)
-        return {"ok": opened == plain, "available": True, "version": version, "ciphertext": base64.b64encode(ciphertext).decode(), "plaintext": base64.b64encode(opened).decode(), "reason": "" if opened == plain else "reverse decryption mismatch"}
+        return {"ok": opened == plain, "available": True, "version": version, "ciphertext_sha256": hashlib.sha256(ciphertext).hexdigest(), "plaintext_sha256": hashlib.sha256(opened).hexdigest(), "reason": "" if opened == plain else "reverse decryption mismatch"}
     except Exception as error:
         return {"ok": False, "available": True, "version": version, "reason": str(error)}
 
