@@ -18,11 +18,12 @@ import (
 )
 
 type pythonHarness struct {
-	command *exec.Cmd
-	input   io.WriteCloser
-	output  *bufio.Reader
-	lock    sync.Mutex
-	root    string
+	command    *exec.Cmd
+	input      io.WriteCloser
+	output     *bufio.Reader
+	lock       sync.Mutex
+	root       string
+	provenance []LibraryProvenance
 }
 
 type harnessRequest struct {
@@ -118,11 +119,12 @@ func preparePython(progress func(string)) (*pythonHarness, error) {
 		}
 	}
 	marker := filepath.Join(venv, ".gtg-bench-requirements-v1")
+	installReport := filepath.Join(venv, ".gtg-bench-install-report.json")
 	if _, err := os.Stat(marker); err != nil {
 		if progress != nil {
 			progress("Installing pinned Python comparators in the cache-local environment")
 		}
-		args := []string{"-m", "pip", "install", "--disable-pip-version-check", "--upgrade", "GoyGram==0.8.32", "TgCrypto==1.2.5", "cryptg==0.6.0"}
+		args := []string{"-m", "pip", "install", "--disable-pip-version-check", "--report", installReport, "--upgrade", "GoyGram==0.8.32", "TgCrypto==1.2.5", "cryptg==0.6.0"}
 		if output, err := exec.Command(interpreter, args...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("install Python comparators: %w: %s", err, strings.TrimSpace(string(output)))
 		}
@@ -148,7 +150,7 @@ func preparePython(progress func(string)) (*pythonHarness, error) {
 	if err := command.Start(); err != nil {
 		return nil, err
 	}
-	return &pythonHarness{command: command, input: input, output: bufio.NewReader(output), root: root}, nil
+	return &pythonHarness{command: command, input: input, output: bufio.NewReader(output), root: root, provenance: pythonPackageProvenance(installReport)}, nil
 }
 
 func (h *pythonHarness) request(request harnessRequest) (harnessResponse, error) {
@@ -190,6 +192,51 @@ func (h *pythonHarness) qualifySize(library string, size int) (harnessResponse, 
 
 func (h *pythonHarness) measure(library string, direction Direction, size, iterations int, cold bool) (harnessResponse, error) {
 	return h.request(harnessRequest{Action: "measure", Library: library, Direction: string(direction), Size: size, Iterations: iterations, Cold: cold})
+}
+
+func pythonPackageProvenance(path string) []LibraryProvenance {
+	result := []LibraryProvenance{
+		{Name: "GoyGram", Version: "unavailable", Source: "wheel or sdist unavailable", Compiler: "unavailable", Flags: "unavailable", Execution: "separate CPython process"},
+		{Name: "TgCrypto", Version: "unavailable", Source: "wheel or sdist unavailable", Compiler: "unavailable", Flags: "unavailable", Execution: "separate CPython process"},
+		{Name: "cryptg", Version: "unavailable", Source: "wheel or sdist unavailable", Compiler: "unavailable", Flags: "unavailable", Execution: "separate CPython process"},
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return result
+	}
+	defer clear(data)
+	var report struct {
+		Install []struct {
+			DownloadInfo struct {
+				URL string `json:"url"`
+			} `json:"download_info"`
+			Metadata struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"metadata"`
+		} `json:"install"`
+	}
+	if json.Unmarshal(data, &report) != nil {
+		return result
+	}
+	for _, installed := range report.Install {
+		for index := range result {
+			if !strings.EqualFold(result[index].Name, installed.Metadata.Name) {
+				continue
+			}
+			if installed.Metadata.Version != "" {
+				result[index].Version = installed.Metadata.Version
+			}
+			location := strings.ToLower(installed.DownloadInfo.URL)
+			switch {
+			case strings.HasSuffix(location, ".whl"):
+				result[index].Source = "wheel"
+			case strings.HasSuffix(location, ".tar.gz"), strings.HasSuffix(location, ".zip"), strings.HasSuffix(location, ".tar.bz2"):
+				result[index].Source = "sdist"
+			}
+		}
+	}
+	return result
 }
 
 func decodeEncoded(value string) ([]byte, error) {

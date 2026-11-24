@@ -66,8 +66,17 @@ func WriteMarkdown(path string, report Report) error {
 	builder.WriteString("This report contains only values measured by this invocation.\n\n")
 	builder.WriteString("## Environment\n\n")
 	builder.WriteString("| Field | Value |\n|---|---|\n")
-	for _, item := range [][2]string{{"OS", report.Environment.OS}, {"Architecture", report.Environment.Arch}, {"Go", report.Environment.GoVersion}, {"Workers", strconv.Itoa(report.Workers)}, {"Logical CPUs", strconv.Itoa(report.Environment.CPUs)}, {"CPU", report.Environment.CPUModel}, {"CPU frequency (Hz)", strconv.FormatInt(report.Environment.CPUFrequencyHz, 10)}, {"Memory (bytes)", strconv.FormatUint(report.Environment.MemoryBytes, 10)}, {"Timer resolution (ns)", strconv.FormatInt(report.Environment.TimerResolutionNS, 10)}, {"Acceleration", report.Environment.Acceleration}, {"Virtualization", report.Environment.Virtualization}, {"Power", report.Environment.Power}, {"Load", report.Environment.Load}} {
+	for _, item := range [][2]string{{"OS", report.Environment.OS}, {"OS version", report.Environment.OSVersion}, {"Architecture", report.Environment.Arch}, {"Go", report.Environment.GoVersion}, {"Workers", strconv.Itoa(report.Workers)}, {"Logical CPUs", strconv.Itoa(report.Environment.CPUs)}, {"Physical cores", report.Environment.PhysicalCores}, {"Threads", report.Environment.Threads}, {"CPU", report.Environment.CPUModel}, {"CPU frequency", report.Environment.CPUFrequency}, {"Caches", report.Environment.CacheSizes}, {"Memory", report.Environment.Memory}, {"Timer resolution (ns)", strconv.FormatInt(report.Environment.TimerResolutionNS, 10)}, {"Acceleration", report.Environment.Acceleration}, {"AES", report.Environment.AES}, {"SHA", report.Environment.SHA}, {"AVX2", report.Environment.AVX2}, {"AVX-512", report.Environment.AVX512}, {"VAES", report.Environment.VAES}, {"Virtualization", report.Environment.Virtualization}, {"WSL", report.Environment.WSL}, {"Power", report.Environment.Power}, {"Power plan", report.Environment.PowerPlan}, {"Battery", report.Environment.Battery}, {"Load", report.Environment.Load}} {
 		builder.WriteString("| " + escapeCell(item[0]) + " | " + escapeCell(item[1]) + " |\n")
+	}
+	builder.WriteString("\n## Provenance\n\n")
+	builder.WriteString("| Field | Value |\n|---|---|\n")
+	for _, item := range [][2]string{{"Commit", report.Provenance.Commit}, {"Tool version", report.Provenance.ToolVersion}, {"GTG tag", report.Provenance.GTGTag}, {"Python", report.Provenance.PythonVersion}, {"Kernel", report.Provenance.Kernel}, {"Executable SHA-256", report.Provenance.ExecutableSHA256}, {"Started", report.Provenance.Started.UTC().Format(time.RFC3339Nano)}, {"Finished", report.Provenance.Finished.UTC().Format(time.RFC3339Nano)}} {
+		builder.WriteString("| " + escapeCell(item[0]) + " | " + escapeCell(item[1]) + " |\n")
+	}
+	builder.WriteString("\n## Library provenance\n\n| Library | Version | Source | Compiler | Flags | Execution |\n|---|---|---|---|---|---|\n")
+	for _, item := range report.Provenance.Libraries {
+		builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %s | %s |\n", escapeCell(item.Name), escapeCell(item.Version), escapeCell(item.Source), escapeCell(item.Compiler), escapeCell(item.Flags), escapeCell(item.Execution)))
 	}
 	builder.WriteString("\n## Qualification\n\n| Library | Available | Qualified | Version | Reason |\n|---|---:|---:|---|---|\n")
 	for _, qualification := range report.Qualifications {

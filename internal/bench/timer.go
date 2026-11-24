@@ -3,11 +3,11 @@ package bench
 import "time"
 
 func timerResolution() time.Duration {
-	previous := time.Now()
+	previous := monotonicNow()
 	best := time.Duration(0)
 	for index := 0; index < 200000; index++ {
-		next := time.Now()
-		delta := next.Sub(previous)
+		next := monotonicNow()
+		delta := time.Duration(monotonicElapsed(previous, next))
 		if delta > 0 && (best == 0 || delta < best) {
 			best = delta
 		}

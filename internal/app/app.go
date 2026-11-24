@@ -25,6 +25,8 @@ type Config struct {
 	Interactive  bool
 	Context      context.Context
 	ResumePath   string
+	ToolVersion  string
+	Command      []string
 }
 
 func Run(config Config, input io.Reader, output io.Writer) (bench.Report, error) {
@@ -59,6 +61,9 @@ func Run(config Config, input io.Reader, output io.Writer) (bench.Report, error)
 		loaded, err := bench.ReadJSON(config.ResumePath)
 		if err != nil {
 			return bench.Report{}, err
+		}
+		if !loaded.PairingGuaranteed {
+			return bench.Report{}, fmt.Errorf("refusing to resume legacy report %q: pairing not guaranteed; it will not be overwritten", config.ResumePath)
 		}
 		resume = &loaded
 		if config.Mode == "" {
@@ -102,7 +107,7 @@ func Run(config Config, input io.Reader, output io.Writer) (bench.Report, error)
 	checkpoint := func(partial bench.Report) error {
 		return bench.WriteJSON(jsonPath, partial)
 	}
-	report, runErr := bench.Run(bench.Options{Mode: config.Mode, NoPython: config.NoPython, Workers: config.Workers, Progress: progress, Context: config.Context, Resume: resume, Checkpoint: checkpoint})
+	report, runErr := bench.Run(bench.Options{Mode: config.Mode, NoPython: config.NoPython, Workers: config.Workers, Progress: progress, Context: config.Context, Resume: resume, Checkpoint: checkpoint, ToolVersion: config.ToolVersion, Command: config.Command})
 	if !config.Plain {
 		fmt.Fprintln(output)
 	}
@@ -171,16 +176,19 @@ func showEnvironment(output io.Writer, env bench.Environment, plain bool) {
 	fmt.Fprintf(output, "  OS / architecture: %s / %s\n", env.OS, env.Arch)
 	fmt.Fprintf(output, "  Go runtime:        %s\n", env.GoVersion)
 	fmt.Fprintf(output, "  CPU:               %s\n", env.CPUModel)
-	if env.CPUFrequencyHz > 0 {
-		fmt.Fprintf(output, "  CPU frequency:     %.3f GHz\n", float64(env.CPUFrequencyHz)/1e9)
-	}
-	if env.MemoryBytes > 0 {
-		fmt.Fprintf(output, "  Memory:            %.2f GiB\n", float64(env.MemoryBytes)/(1024*1024*1024))
-	}
+	fmt.Fprintf(output, "  Physical cores:    %s\n", env.PhysicalCores)
+	fmt.Fprintf(output, "  Threads:           %s\n", env.Threads)
+	fmt.Fprintf(output, "  CPU frequency:     %s Hz\n", env.CPUFrequency)
+	fmt.Fprintf(output, "  Caches:            %s\n", env.CacheSizes)
+	fmt.Fprintf(output, "  Memory:            %s bytes\n", env.Memory)
+	fmt.Fprintf(output, "  OS version:        %s\n", env.OSVersion)
 	fmt.Fprintf(output, "  Timer resolution:  %s\n", strconv.FormatInt(env.TimerResolutionNS, 10)+" ns")
-	fmt.Fprintf(output, "  Acceleration:      %s\n", env.Acceleration)
+	fmt.Fprintf(output, "  AES/SHA:           %s / %s\n", env.AES, env.SHA)
+	fmt.Fprintf(output, "  AVX2/AVX-512/VAES: %s / %s / %s\n", env.AVX2, env.AVX512, env.VAES)
 	fmt.Fprintf(output, "  Virtualization:    %s\n", env.Virtualization)
-	fmt.Fprintf(output, "  Power:             %s\n", env.Power)
+	fmt.Fprintf(output, "  WSL:               %s\n", env.WSL)
+	fmt.Fprintf(output, "  Power plan:        %s\n", env.PowerPlan)
+	fmt.Fprintf(output, "  Battery:           %s\n", env.Battery)
 	fmt.Fprintf(output, "  Load:              %s\n\n", env.Load)
 }
 

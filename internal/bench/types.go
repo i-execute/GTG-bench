@@ -28,7 +28,7 @@ const (
 
 type Sample struct {
 	Library    string    `json:"library"`
-	PairTarget string    `json:"pair_target,omitempty"`
+	PairTarget string    `json:"pair_target"`
 	Operation  string    `json:"operation"`
 	Direction  Direction `json:"direction"`
 	Cache      CacheMode `json:"cache"`
@@ -66,18 +66,61 @@ type PairResult struct {
 	Drift         string    `json:"drift,omitempty"`
 }
 
+type LibraryProvenance struct {
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Source    string `json:"source"`
+	Compiler  string `json:"compiler"`
+	Flags     string `json:"flags"`
+	Execution string `json:"execution"`
+}
+
+type Provenance struct {
+	Commit           string              `json:"commit"`
+	ToolVersion      string              `json:"tool_version"`
+	GTGTag           string              `json:"gtg_tag"`
+	GoVersion        string              `json:"go_version"`
+	PythonVersion    string              `json:"python_version"`
+	Libraries        []LibraryProvenance `json:"libraries"`
+	Command          []string            `json:"command"`
+	Mode             Mode                `json:"mode"`
+	EnvironmentFlags map[string]string   `json:"environment_flags"`
+	OS               string              `json:"os"`
+	Kernel           string              `json:"kernel"`
+	Architecture     string              `json:"architecture"`
+	Virtualization   string              `json:"virtualization"`
+	WSL              string              `json:"wsl"`
+	Started          time.Time           `json:"started"`
+	Finished         time.Time           `json:"finished"`
+	ExecutableSHA256 string              `json:"executable_sha256"`
+}
+
 type Environment struct {
 	OS                string   `json:"os"`
 	Arch              string   `json:"arch"`
 	GoVersion         string   `json:"go_version"`
 	CPUs              int      `json:"cpus"`
-	CPUModel          string   `json:"cpu_model,omitempty"`
-	CPUFrequencyHz    int64    `json:"cpu_frequency_hz,omitempty"`
-	MemoryBytes       uint64   `json:"memory_bytes,omitempty"`
+	PhysicalCores     string   `json:"physical_cores"`
+	Threads           string   `json:"threads"`
+	CPUModel          string   `json:"cpu_model"`
+	CPUFrequencyHz    int64    `json:"cpu_frequency_hz"`
+	CPUFrequency      string   `json:"cpu_frequency"`
+	CacheSizes        string   `json:"cache_sizes"`
+	MemoryBytes       uint64   `json:"memory_bytes"`
+	Memory            string   `json:"memory"`
+	OSVersion         string   `json:"os_version"`
 	TimerResolutionNS int64    `json:"timer_resolution_ns"`
 	Acceleration      string   `json:"acceleration"`
+	AES               string   `json:"aes"`
+	SHA               string   `json:"sha"`
+	AVX2              string   `json:"avx2"`
+	AVX512            string   `json:"avx512"`
+	VAES              string   `json:"vaes"`
 	Virtualization    string   `json:"virtualization"`
+	WSL               string   `json:"wsl"`
 	Power             string   `json:"power"`
+	PowerPlan         string   `json:"power_plan"`
+	Battery           string   `json:"battery"`
 	Load              string   `json:"load"`
 	Warnings          []string `json:"warnings"`
 }
@@ -91,6 +134,7 @@ type Report struct {
 	Mode              Mode            `json:"mode"`
 	Workers           int             `json:"workers"`
 	Environment       Environment     `json:"environment"`
+	Provenance        Provenance      `json:"provenance"`
 	Qualifications    []Qualification `json:"qualifications"`
 	Samples           []Sample        `json:"samples"`
 	Pairs             []PairResult    `json:"pairs"`
@@ -101,11 +145,13 @@ type Report struct {
 }
 
 type Options struct {
-	Mode       Mode
-	NoPython   bool
-	Workers    int
-	Progress   func(string)
-	Context    context.Context
-	Resume     *Report
-	Checkpoint func(Report) error
+	Mode        Mode
+	NoPython    bool
+	Workers     int
+	Progress    func(string)
+	Context     context.Context
+	Resume      *Report
+	Checkpoint  func(Report) error
+	Command     []string
+	ToolVersion string
 }

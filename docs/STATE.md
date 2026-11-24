@@ -25,13 +25,22 @@
 - Added `--workers N` for GTG-only AES-IGE wall-clock worker groups. Each worker owns its own cipher state; total operations and worker count are retained in raw and Markdown output. Comparator pairs and MTProto operation rows deliberately remain single-worker-only.
 - Linux amd64 KVM smoke runs with Python disabled completed for the normal and two-worker modes and emitted JSON, Markdown, and CSV reports. They are not comparator, Windows, native arm64, or Ryzen results.
 
-## Current work order
+## Report v2 and suite protocol
 
-1. Add an arrow-key menu while preserving a no-dependency terminal fallback; the current menu remains line-oriented and transparent about that limitation.
-2. Extend the system report and TUI interaction without making non-local performance claims.
-3. Keep raw observations, source/build metadata, directional ratio labels, and warnings in every report.
-4. Validate Linux behavior locally; document Windows and native Ryzen validation as pending unless actually executed there.
-5. Confirm exact launcher-consumed assets against a public release before claiming the public launcher functional.
+- Reports use `gtg-bench/v2`. Every `Sample` serializes `pair_target`; controls have an empty target with `baseline` or `mtproto` order and both sides of an external pair carry that comparator name.
+- The raw identity is `(library, operation, direction, cache, size, round, position, order, workers, pair_target)`. Pair reconstruction and bootstrap intervals are target-local, keyed by size, direction, cache, and round.
+- v1 reports and CSV files remain readable and untouched. They are marked pairing-not-guaranteed, excluded from paired Markdown tables, and refused for resume.
+- `gtg-bench verify <directory-or-archive>` validates v2 provenance, sample counts, unique keys, pair completeness, raw JSON/CSV agreement, reconstructed ratios, and suite-manifest hashes. A CSV-only report is valid for raw reconstruction but necessarily has no report provenance payload.
+- `gtg-bench suite --out <new-directory>` requires 20 or more fast reports, one full report, and five or more randomized repetitions per GTG worker level. It creates isolated directories, records hashes and environment warnings in a manifest, emits worker median/spread/efficiency summaries, and verifies the suite at completion. `--reduced` is explicitly smoke-only.
+- Provenance records the benchmark commit/tool version, GTG tag, Go/Python/library versions and package source, compiler/flags, command, mode/environment, OS/kernel/architecture, virtualization/WSL, timing interval, and executable SHA-256. Virtualized or WSL reports carry a not-bare-metal warning.
+- Windows timing uses `QueryPerformanceCounter` and `QueryPerformanceFrequency`; Windows-specific metadata is recorded when available, otherwise as `unavailable`. Linux validation cannot substitute for native Windows or Ryzen/Zen 4 evidence.
+
+## Delivery validation scope
+
+1. Validate Linux behavior locally without making non-local performance claims.
+2. Cross-build Windows amd64 and arm64; retain Windows-native execution as pending unless it is actually performed.
+3. Check the PowerShell launcher is UTF-8 without BOM and uses PowerShell 5.1-compatible cmdlets; host-side execution remains pending when no PowerShell runtime is present.
+4. Generate and verify the required `reports-v2` suite, then package source and reports without publishing or pushing.
 
 ## Resume and cancellation
 

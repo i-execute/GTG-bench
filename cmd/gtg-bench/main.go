@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/i-execute/GTG-bench/internal/app"
 	"github.com/i-execute/GTG-bench/internal/bench"
@@ -16,19 +17,34 @@ import (
 var version = "0.1.0-dev"
 
 func main() {
-	fast := flag.Bool("fast", false, "run focused hot-cache comparison")
-	full := flag.Bool("full", false, "run 16 B to 64 MiB hot/cold comparison")
-	noPython := flag.Bool("no-python", false, "do not initialize Python comparators")
-	workers := flag.Int("workers", 1, "GTG AES-IGE workers; values above one run GTG-only parallel samples")
-	jsonPath := flag.String("json", "", "write JSON report to path")
-	markdownPath := flag.String("markdown", "", "write Markdown report to path")
-	reportDir := flag.String("report-dir", "", "directory for default reports")
-	resumePath := flag.String("resume", "", "resume a partial JSON report in place")
-	plain := flag.Bool("plain", false, "disable terminal styling")
-	environment := flag.Bool("env", false, "print environment and exit")
-	clean := flag.Bool("clean", false, "remove GTG-bench cache and exit")
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Parse()
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "verify":
+			runVerify(os.Args[2:])
+			return
+		case "suite":
+			runSuite(os.Args[2:])
+			return
+		}
+	}
+	runBenchmark(os.Args[1:])
+}
+
+func runBenchmark(arguments []string) {
+	flags := flag.NewFlagSet("gtg-bench", flag.ExitOnError)
+	fast := flags.Bool("fast", false, "run focused hot-cache comparison")
+	full := flags.Bool("full", false, "run 16 B to 64 MiB hot/cold comparison")
+	noPython := flags.Bool("no-python", false, "do not initialize Python comparators")
+	workers := flags.Int("workers", 1, "GTG AES-IGE workers; values above one run GTG-only parallel samples")
+	jsonPath := flags.String("json", "", "write JSON report to path")
+	markdownPath := flags.String("markdown", "", "write Markdown report to path")
+	reportDir := flags.String("report-dir", "", "directory for default reports")
+	resumePath := flags.String("resume", "", "resume a partial JSON report in place")
+	plain := flags.Bool("plain", false, "disable terminal styling")
+	environment := flags.Bool("env", false, "print environment and exit")
+	clean := flags.Bool("clean", false, "remove GTG-bench cache and exit")
+	showVersion := flags.Bool("version", false, "print version and exit")
+	_ = flags.Parse(arguments)
 	if *showVersion {
 		fmt.Println(version)
 		return
@@ -45,11 +61,7 @@ func main() {
 		return
 	}
 	if *environment {
-		env := bench.DetectEnvironment()
-		fmt.Printf("OS: %s\nArchitecture: %s\nGo: %s\nCPUs: %d\nCPU: %s\nCPU frequency (Hz): %d\nMemory (bytes): %d\nTimer resolution (ns): %d\nAcceleration: %s\nVirtualization: %s\nPower: %s\nLoad: %s\n", env.OS, env.Arch, env.GoVersion, env.CPUs, env.CPUModel, env.CPUFrequencyHz, env.MemoryBytes, env.TimerResolutionNS, env.Acceleration, env.Virtualization, env.Power, env.Load)
-		for _, warning := range env.Warnings {
-			fmt.Println("Warning:", warning)
-		}
+		showEnvironment(bench.DetectEnvironment())
 		return
 	}
 	mode := bench.Mode("")
@@ -67,9 +79,60 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	_, err := app.Run(app.Config{Mode: mode, NoPython: *noPython, Workers: *workers, JSONPath: *jsonPath, MarkdownPath: *markdownPath, ReportDir: *reportDir, Plain: *plain, Interactive: interactive, Context: ctx, ResumePath: *resumePath}, os.Stdin, os.Stdout)
+	_, err := app.Run(app.Config{Mode: mode, NoPython: *noPython, Workers: *workers, JSONPath: *jsonPath, MarkdownPath: *markdownPath, ReportDir: *reportDir, Plain: *plain, Interactive: interactive, Context: ctx, ResumePath: *resumePath, ToolVersion: version, Command: append([]string(nil), os.Args...)}, os.Stdin, os.Stdout)
 	if err != nil {
 		fail(err)
+	}
+}
+
+func runVerify(arguments []string) {
+	flags := flag.NewFlagSet("gtg-bench verify", flag.ExitOnError)
+	_ = flags.Parse(arguments)
+	if flags.NArg() != 1 {
+		fail(fmt.Errorf("usage: gtg-bench verify <directory-or-archive>"))
+	}
+	result, err := bench.Verify(flags.Arg(0))
+	if err != nil {
+		fail(err)
+	}
+	fmt.Printf("verify: reports=%d legacy=%d\n", result.Reports, result.Legacy)
+	for _, warning := range result.Warnings {
+		fmt.Println("warning:", warning)
+	}
+}
+
+func runSuite(arguments []string) {
+	flags := flag.NewFlagSet("gtg-bench suite", flag.ExitOnError)
+	output := flags.String("out", "", "new suite output directory")
+	fastRuns := flags.Int("fast-runs", 20, "number of fast reports")
+	workerRepeats := flags.Int("worker-repeats", 5, "repetitions for each worker level")
+	noPython := flags.Bool("no-python", false, "do not initialize Python comparators")
+	resume := flags.Bool("resume", false, "resume an interrupted suite output directory")
+	reduced := flags.Bool("reduced", false, "run one fast report and one repetition per worker level")
+	_ = flags.Parse(arguments)
+	if *output == "" {
+		fail(fmt.Errorf("suite requires --out"))
+	}
+	if *reduced {
+		*fastRuns = 1
+		*workerRepeats = 1
+	}
+	manifest, err := bench.RunSuite(bench.SuiteOptions{Output: *output, FastRuns: *fastRuns, IncludeFull: true, WorkerRepeats: *workerRepeats, NoPython: *noPython, Resume: *resume, Reduced: *reduced, Command: append([]string(nil), os.Args...), ToolVersion: version, Progress: func(message string) { fmt.Println("[suite]", message) }})
+	if err != nil {
+		fail(err)
+	}
+	fmt.Printf("suite: %s\n", manifest.Verification)
+	for _, warning := range manifest.Warnings {
+		fmt.Println("warning:", warning)
+	}
+}
+
+func showEnvironment(env bench.Environment) {
+	for _, item := range [][2]string{{"OS", env.OS}, {"OS version", env.OSVersion}, {"Architecture", env.Arch}, {"Go", env.GoVersion}, {"CPU", env.CPUModel}, {"Physical cores", env.PhysicalCores}, {"Threads", env.Threads}, {"CPU frequency", env.CPUFrequency}, {"Caches", env.CacheSizes}, {"Memory", env.Memory}, {"Timer resolution", fmt.Sprintf("%d ns", env.TimerResolutionNS)}, {"AES", env.AES}, {"SHA", env.SHA}, {"AVX2", env.AVX2}, {"AVX-512", env.AVX512}, {"VAES", env.VAES}, {"Virtualization", env.Virtualization}, {"WSL", env.WSL}, {"Power plan", env.PowerPlan}, {"Battery", env.Battery}, {"Load", env.Load}} {
+		fmt.Printf("%s: %s\n", item[0], item[1])
+	}
+	for _, warning := range env.Warnings {
+		fmt.Println("Warning:", warning)
 	}
 }
 
@@ -98,6 +161,7 @@ func cacheRoot() string {
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "gtg-bench:", err)
+	message := strings.TrimSpace(err.Error())
+	fmt.Fprintln(os.Stderr, "gtg-bench:", message)
 	os.Exit(1)
 }

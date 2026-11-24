@@ -31,6 +31,7 @@ func Run(options Options) (report Report, err error) {
 	if workers < 1 {
 		workers = 1
 	}
+	environment := DetectEnvironment()
 	report = Report{
 		Schema:            "gtg-bench/v2",
 		ReportFormat:      "gtg-bench/v2",
@@ -38,15 +39,18 @@ func Run(options Options) (report Report, err error) {
 		Started:           started,
 		Mode:              mode,
 		Workers:           workers,
-		Environment:       DetectEnvironment(),
+		Environment:       environment,
+		Provenance:        collectProvenance(started, mode, environment, options),
 		Methodology:       "AES-256-IGE and MTProto Seal/Open. Each AES comparator is byte-qualified against GTG ciphertext and reverse-decryption before timing. Timed pairs alternate ABBA and BAAB only in single-worker mode. Small-call iterations are calibrated against the observed timer resolution. All samples are retained. Ratios are GTG elapsed time divided by comparator elapsed time.",
 	}
 	defer func() {
 		report.Finished = time.Now().UTC()
+		finalizeProvenance(&report.Provenance, report.Finished, report.Qualifications)
 	}()
 	if workers > 1 {
 		options.NoPython = true
 		report.Warnings = append(report.Warnings, "parallel worker mode records GTG-only samples; cross-runtime comparator pairs are disabled")
+		report.Warnings = append(report.Warnings, "single worker-level run is raw data only; use suite worker repetitions for scaling conclusions")
 	}
 	if options.Resume != nil {
 		if options.Resume.ReportFormat != report.ReportFormat || !options.Resume.PairingGuaranteed {
@@ -56,6 +60,7 @@ func Run(options Options) (report Report, err error) {
 			return report, fmt.Errorf("resume report schema, mode, or worker count does not match this run")
 		}
 		report.Started = options.Resume.Started
+		report.Provenance.Started = report.Started
 		report.Samples = append(report.Samples, options.Resume.Samples...)
 		report.Resumed = true
 		report.ResumeCount = options.Resume.ResumeCount + 1
@@ -100,6 +105,7 @@ func Run(options Options) (report Report, err error) {
 			report.Warnings = append(report.Warnings, "Python comparators unavailable: "+err.Error()+". Continuing with GTG-only measurements.")
 		} else {
 			defer harness.close()
+			mergeLibraryProvenance(&report.Provenance, harness.provenance)
 			for _, library := range libraries {
 				if options.Progress != nil {
 					options.Progress("Qualifying " + library)
@@ -317,7 +323,7 @@ func measureMTProto(key []byte, size int, direction Direction, iterations int) (
 	if err != nil {
 		return 0, 0, err
 	}
-	start := time.Now()
+	start := monotonicNow()
 	var checksum uint64
 	for index := 0; index < iterations; index++ {
 		if direction == Encrypt {
@@ -336,7 +342,7 @@ func measureMTProto(key []byte, size int, direction Direction, iterations int) (
 			return 0, 0, err
 		}
 	}
-	return time.Since(start).Nanoseconds(), checksum, nil
+	return monotonicElapsed(start, monotonicNow()), checksum, nil
 }
 
 func qualifySize(instance *ige.IGE, harness *pythonHarness, library string, key, iv []byte, size int) string {
@@ -396,7 +402,7 @@ func measureGTGOne(instance *ige.IGE, key, iv []byte, size int, direction Direct
 		evict(size, slot)
 	}
 	output := make([]byte, size)
-	start := time.Now()
+	start := monotonicNow()
 	var checksum uint64
 	for index := 0; index < iterations; index++ {
 		var err error
@@ -410,7 +416,7 @@ func measureGTGOne(instance *ige.IGE, key, iv []byte, size int, direction Direct
 		}
 		checksum ^= uint64(output[0])<<8 | uint64(output[len(output)-1])
 	}
-	return time.Since(start).Nanoseconds(), checksum, nil
+	return monotonicElapsed(start, monotonicNow()), checksum, nil
 }
 
 func measureGTGParallel(key, iv []byte, size int, direction Direction, iterations int, cold bool, slot, workers int) (int64, uint64, error) {
@@ -478,10 +484,10 @@ func measureGTGParallel(key, iv []byte, size int, direction Direction, iteration
 			checksums <- checksum
 		}()
 	}
-	started := time.Now()
+	started := monotonicNow()
 	close(start)
 	group.Wait()
-	elapsed := time.Since(started).Nanoseconds()
+	elapsed := monotonicElapsed(started, monotonicNow())
 	close(errs)
 	for err := range errs {
 		if err != nil {

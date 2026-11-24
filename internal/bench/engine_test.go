@@ -83,12 +83,24 @@ func TestRunResume(t *testing.T) {
 	if err != nil || !resumed.Resumed || len(resumed.Samples) <= len(partial.Samples) {
 		t.Fatalf("partial=%d resumed=%d resumed-flag=%t err=%v", len(partial.Samples), len(resumed.Samples), resumed.Resumed, err)
 	}
-	for index, sample := range resumed.Samples {
-		for prior := 0; prior < index; prior++ {
-			other := resumed.Samples[prior]
-			if sample.Library == other.Library && sample.Operation == other.Operation && sample.Direction == other.Direction && sample.Cache == other.Cache && sample.Size == other.Size && sample.Round == other.Round && sample.Position == other.Position && sample.Order == other.Order && sample.Workers == other.Workers && sample.PairTarget == other.PairTarget {
-				t.Fatal("duplicate resumed sample")
-			}
+	if len(resumed.Samples) != plannedSampleCount(Fast, 0, 1) {
+		t.Fatalf("resumed sample count=%d", len(resumed.Samples))
+	}
+	reference, err := Run(Options{Mode: Fast, NoPython: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumedKeys := make(map[sampleKey]struct{}, len(resumed.Samples))
+	for _, sample := range resumed.Samples {
+		key := keyForSample(sample)
+		if _, duplicate := resumedKeys[key]; duplicate {
+			t.Fatalf("duplicate resumed sample %+v", key)
+		}
+		resumedKeys[key] = struct{}{}
+	}
+	for _, sample := range reference.Samples {
+		if _, found := resumedKeys[keyForSample(sample)]; !found {
+			t.Fatalf("resumed output is missing sample %+v", keyForSample(sample))
 		}
 	}
 }

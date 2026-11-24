@@ -43,9 +43,13 @@ go run ./cmd/gtg-bench --env
 go run ./cmd/gtg-bench --clean
 go run ./cmd/gtg-bench --resume reports/previous/report.json
 go run ./cmd/gtg-bench --fast --workers 2 --no-python
+go run ./cmd/gtg-bench verify reports/previous
+go run ./cmd/gtg-bench suite --out reports-v2
 ```
 
-`--fast` is a focused, hot-cache smoke comparison through 1 MiB and adds GTG MTProto Seal/Open samples at the same body sizes. `--full` covers 16 B through 64 MiB with both hot and cold cache conditions for AES-IGE and adds GTG MTProto Seal/Open samples. Every run writes `report.json`, `report.md`, and raw `samples.csv` to a timestamped `reports/` directory unless output paths are supplied. Every paired AES sample carries `pair_target` in JSON and CSV; each comparator gets an independent ABBA/BAAB series, so raw pair ratios can be reconstructed without cross-target reuse. Press Ctrl-C to stop after the active measurement: a partial JSON report is saved. Resume it in place with `--resume`; completed raw samples are retained and not repeated. Legacy reports without `pair_target` remain readable but cannot be resumed or used for paired summaries.
+`--fast` is a focused, hot-cache smoke comparison through 1 MiB and adds GTG MTProto Seal/Open samples at the same body sizes. `--full` covers 16 B through 64 MiB with both hot and cold cache conditions for AES-IGE and adds GTG MTProto Seal/Open samples. Every run writes `report.json`, `report.md`, and raw `samples.csv` to a timestamped `reports/` directory unless output paths are supplied. Every sample serializes `pair_target`: controls have an explicitly empty target and `baseline` or `mtproto` order, while both sides of an external comparison carry the comparator name. Each comparator gets an independent ABBA/BAAB series, so raw pair ratios can be reconstructed without cross-target reuse. Press Ctrl-C to stop after the active measurement: a partial JSON report is saved. Resume it in place with `--resume`; completed raw samples are retained and not repeated. Legacy reports without `pair_target` remain readable, are marked pairing-not-guaranteed, cannot be resumed, and are excluded from paired summaries.
+
+`gtg-bench verify <directory-or-archive>` validates v2 format/provenance, planned sample counts, complete target-specific pairs, unique raw identities, manifest hashes, and JSON/CSV reconstruction agreement. It accepts a raw `samples.csv` with no JSON report for reconstruction checks; CSV alone has no provenance payload, so that limitation is reported as a warning. `gtg-bench suite --out <new-directory>` runs the production protocol in isolated subdirectories: 20 fast reports, one full report, and randomized five-repetition GTG worker levels. It refuses a nonempty new output directory, writes a resumable manifest with SHA-256 file hashes, then verifies the full suite. `--reduced` is explicitly a smoke-only protocol and does not support performance conclusions.
 
 ## Text screenshot
 
