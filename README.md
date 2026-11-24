@@ -80,7 +80,7 @@ The Python harness is generated from a string embedded in the Go binary into a c
 
 For every comparator, direction, cache mode, and size, paired rounds alternate `GTG, comparator, comparator, GTG` and `comparator, GTG, GTG, comparator`. All durations are preserved. The report forms one ratio per paired round as `GTG time / comparator time`, calculates a deterministic bootstrap 95% interval from the complete paired sample set, and does not discard observations. A row says **faster** only when the entire interval is below `0.97`, **slower** only when it is above `1.03`, and **parity** otherwise. Coefficient-of-variation and first-versus-last drift flags are descriptive; they never remove a sample or change that rule.
 
-The terminal reports CPU, architecture, available CPU-frequency and memory metadata, timer resolution, AES acceleration indication, virtualization, power state, and load. Those properties are recorded with results because they can materially alter local timing. The 16-byte and 64-byte AES and MTProto cases calibrate their iteration count against the observed timer resolution before retained measurements begin.
+The terminal reports CPU, architecture, available CPU-frequency and memory metadata, timer resolution, AES acceleration indication, virtualization, power state, and load. Those properties are recorded with results because they can materially alter local timing. The 16-byte and 64-byte AES and MTProto cases calibrate their iteration count against the observed timer resolution before retained measurements begin, subject to the documented mode-specific iteration ceiling so one runtime cannot turn a suite into an unbounded job.
 
 ## Interpretation limits
 

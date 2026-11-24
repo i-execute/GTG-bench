@@ -49,9 +49,12 @@ def qualify(request):
     key = pattern(32, 11)
     iv = pattern(32, 17)
     try:
+        plain_sha256 = hashlib.sha256(plain).hexdigest()
         ciphertext = encrypt(plain, key, iv)
+        plain = None
         opened = decrypt(ciphertext, key, iv)
-        return {"ok": opened == plain, "available": True, "version": version, "ciphertext_sha256": hashlib.sha256(ciphertext).hexdigest(), "plaintext_sha256": hashlib.sha256(opened).hexdigest(), "reason": "" if opened == plain else "reverse decryption mismatch"}
+        opened_sha256 = hashlib.sha256(opened).hexdigest()
+        return {"ok": opened_sha256 == plain_sha256, "available": True, "version": version, "ciphertext_sha256": hashlib.sha256(ciphertext).hexdigest(), "plaintext_sha256": opened_sha256, "reason": "" if opened_sha256 == plain_sha256 else "reverse decryption mismatch"}
     except Exception as error:
         return {"ok": False, "available": True, "version": version, "reason": str(error)}
 
@@ -67,6 +70,8 @@ def measure(request):
     iv = pattern(32, 17)
     try:
         input_data = plain if request["direction"] == "encrypt" else encrypt(plain, key, iv)
+        if request["direction"] != "encrypt":
+            plain = None
         if request.get("cold", False):
             cold_value = evict(size)
         else:

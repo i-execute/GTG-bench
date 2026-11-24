@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -162,10 +163,11 @@ func Run(options Options) (report Report, err error) {
 	for _, size := range sizes {
 		iterations := iterationsFor(size, report.Mode)
 		if size <= 64 {
-			iterations, err = calibratedIGEIterations(instance, key, iv, size, report.Mode, resolution, workers)
-			if err != nil {
-				return report, err
+			calibrated, calibrationErr := calibratedIGEIterations(instance, key, iv, size, report.Mode, resolution, workers)
+			if calibrationErr != nil {
+				return report, calibrationErr
 			}
+			iterations = min(calibrated, iterations)
 		}
 		for _, direction := range []Direction{Encrypt, Decrypt} {
 			for _, cache := range caches {
@@ -262,11 +264,11 @@ func appendMTProtoSamples(ctx context.Context, report *Report, options Options, 
 		}
 		iterations := iterationsFor(size, report.Mode)
 		if size <= 64 {
-			var err error
-			iterations, err = calibratedMTProtoIterations(key, size, report.Mode, resolution)
+			calibrated, err := calibratedMTProtoIterations(key, size, report.Mode, resolution)
 			if err != nil {
 				return err
 			}
+			iterations = min(calibrated, iterations)
 		}
 		rounds := 4
 		if report.Mode == Full {
@@ -352,6 +354,15 @@ func qualifySize(instance *ige.IGE, harness *pythonHarness, library string, key,
 	if !bytes.Equal(opened, plain) {
 		return "GTG reverse qualification mismatch"
 	}
+	expectedDigest := sha256Hex(expected)
+	plainDigest := sha256Hex(plain)
+	clear(expected)
+	clear(plain)
+	expected = nil
+	plain = nil
+	if size >= 4*1024*1024 {
+		runtime.GC()
+	}
 	response, err := harness.qualifySize(library, size)
 	if err != nil {
 		return err.Error()
@@ -359,10 +370,10 @@ func qualifySize(instance *ige.IGE, harness *pythonHarness, library string, key,
 	if !response.OK {
 		return response.Reason
 	}
-	if response.CiphertextSHA256 != sha256Hex(expected) {
+	if response.CiphertextSHA256 != expectedDigest {
 		return fmt.Sprintf("ciphertext digest differs from GTG at %d bytes", size)
 	}
-	if response.PlaintextSHA256 != sha256Hex(plain) {
+	if response.PlaintextSHA256 != plainDigest {
 		return fmt.Sprintf("reverse-decryption digest differs from GTG at %d bytes", size)
 	}
 	return ""
@@ -383,9 +394,14 @@ func measureGTGOne(instance *ige.IGE, key, iv []byte, size int, direction Direct
 		if err := instance.Encrypt(input, plain, iv); err != nil {
 			return 0, 0, err
 		}
+		clear(plain)
+		plain = nil
 	}
 	if cold {
 		evict(size, slot)
+		if size >= 4*1024*1024 {
+			runtime.GC()
+		}
 	}
 	output := make([]byte, size)
 	start := monotonicNow()
