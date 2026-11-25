@@ -1,6 +1,10 @@
 package bench
 
-import "time"
+import (
+	"errors"
+	"math"
+	"time"
+)
 
 func timerResolution() time.Duration {
 	previous := monotonicNow()
@@ -42,13 +46,16 @@ func calibratedIterations(mode Mode, resolution time.Duration, measure func(int)
 		if err != nil {
 			return 0, err
 		}
-		if elapsed >= target.Nanoseconds() || iterations >= 1<<24 {
+		if elapsed >= target.Nanoseconds() {
 			return iterations, nil
 		}
+		if iterations >= math.MaxInt/2 {
+			return 0, errors.New("duration target is unreachable before iteration overflow")
+		}
 		if elapsed > 0 {
-			next := int((target.Nanoseconds()+elapsed-1)/elapsed) * iterations
-			if next > iterations && next < 1<<24 {
-				iterations = next
+			next64 := (target.Nanoseconds() + elapsed - 1) / elapsed * int64(iterations)
+			if next64 > int64(iterations) && next64 <= int64(math.MaxInt) {
+				iterations = int(next64)
 				continue
 			}
 		}

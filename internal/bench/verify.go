@@ -69,6 +69,7 @@ func verifyDirectory(directory string) (Verification, error) {
 	sort.Strings(jsonPaths)
 	sort.Strings(csvPaths)
 	jsonDirectories := make(map[string]struct{}, len(jsonPaths))
+	v2Reports := make([]Report, 0, len(jsonPaths))
 	for _, path := range jsonPaths {
 		jsonDirectories[filepath.Dir(path)] = struct{}{}
 		report, err := ReadJSON(path)
@@ -80,6 +81,8 @@ func verifyDirectory(directory string) (Verification, error) {
 			result.Warnings = append(result.Warnings, path+": pairing not guaranteed; paired summaries are excluded")
 		} else if err := verifyReport(report); err != nil {
 			return result, fmt.Errorf("%s: %w", path, err)
+		} else {
+			v2Reports = append(v2Reports, report)
 		}
 		csvPath := filepath.Join(filepath.Dir(path), "samples.csv")
 		if _, err := os.Stat(csvPath); err == nil {
@@ -112,6 +115,8 @@ func verifyDirectory(directory string) (Verification, error) {
 		if !report.PairingGuaranteed {
 			result.Legacy++
 			result.Warnings = append(result.Warnings, path+": pairing not guaranteed; paired summaries are excluded")
+		} else if err := verifyDurations(report.Samples); err != nil {
+			return result, fmt.Errorf("%s: %w", path, err)
 		} else if err := verifyRawSamples(report); err != nil {
 			return result, fmt.Errorf("%s: %w", path, err)
 		} else {
@@ -124,14 +129,73 @@ func verifyDirectory(directory string) (Verification, error) {
 			return result, err
 		}
 	}
+	if err := verifyVerdictConsistency(v2Reports); err != nil {
+		return result, err
+	}
 	return result, nil
 }
 
+func verifyVerdictConsistency(reports []Report) error {
+	type key struct {
+		target    string
+		direction Direction
+		cache     CacheMode
+		size      int
+	}
+	fast := make(map[key]map[string]struct{})
+	full := make(map[key]map[string]struct{})
+	for _, report := range reports {
+		if report.Mode != Fast && report.Mode != Full {
+			continue
+		}
+		for _, pair := range report.Pairs {
+			if pair.Verdict != "faster" && pair.Verdict != "slower" {
+				continue
+			}
+			item := key{target: pair.PairTarget, direction: pair.Direction, cache: pair.Cache, size: pair.Size}
+			group := fast
+			if report.Mode == Full {
+				group = full
+			}
+			if group[item] == nil {
+				group[item] = make(map[string]struct{})
+			}
+			group[item][pair.Verdict] = struct{}{}
+		}
+	}
+	for item, fastVerdicts := range fast {
+		fullVerdicts := full[item]
+		if len(fullVerdicts) == 0 {
+			continue
+		}
+		if _, fastFaster := fastVerdicts["faster"]; fastFaster {
+			if _, fullSlower := fullVerdicts["slower"]; fullSlower {
+				return fmt.Errorf("fast/full verdict conflict for %s/%s/%s/%d", item.target, item.direction, item.cache, item.size)
+			}
+		}
+		if _, fastSlower := fastVerdicts["slower"]; fastSlower {
+			if _, fullFaster := fullVerdicts["faster"]; fullFaster {
+				return fmt.Errorf("fast/full verdict conflict for %s/%s/%s/%d", item.target, item.direction, item.cache, item.size)
+			}
+		}
+	}
+	return nil
+}
+
 func verifyReport(report Report) error {
+	if report.Mode == Full && report.Rounds > 0 && report.Rounds < 30 {
+		return fmt.Errorf("full report has %d rounds, want at least 30", report.Rounds)
+	}
+	if report.Mode == Fast && !report.FastApproximate && report.Rounds > 0 {
+		return errors.New("fast report is missing approximate protocol label")
+	}
 	if report.ReportFormat != "gtg-bench/v2" || report.Schema != "gtg-bench/v2" || !report.PairingGuaranteed {
 		return errors.New("report format does not guarantee pair_target identity")
 	}
 	if err := verifyProvenance(report.Provenance); err != nil {
+		return err
+	}
+	if err := verifyDurations(report.Samples); err != nil {
 		return err
 	}
 	if err := verifyRawSamples(report); err != nil {
@@ -172,11 +236,34 @@ func verifyProvenance(value Provenance) error {
 	return nil
 }
 
+func verifyDurations(samples []Sample) error {
+	measured := 0
+	below := make([]string, 0)
+	for _, sample := range samples {
+		if sample.TargetNS == 0 {
+			continue
+		}
+		measured++
+		if !sample.DurationQualified || sample.ElapsedNS < sample.TargetNS {
+			below = append(below, fmt.Sprintf("%s/%s/%s/%s/%d/r%d=%dns<%dns", sample.Library, sample.Operation, sample.Direction, sample.Output, sample.Size, sample.Round, sample.ElapsedNS, sample.TargetNS))
+		}
+	}
+	if len(below) == 0 {
+		return nil
+	}
+	limit := len(below)
+	if limit > 16 {
+		limit = 16
+	}
+	return fmt.Errorf("duration target violation: %d/%d samples below target; cells: %s", len(below), measured, strings.Join(below[:limit], ", "))
+}
+
 type sampleKey struct {
 	library    string
 	operation  string
 	direction  Direction
 	cache      CacheMode
+	output     OutputMode
 	size       int
 	round      int
 	position   int
@@ -186,7 +273,7 @@ type sampleKey struct {
 }
 
 func keyForSample(sample Sample) sampleKey {
-	return sampleKey{library: sample.Library, operation: sample.Operation, direction: sample.Direction, cache: sample.Cache, size: sample.Size, round: sample.Round, position: sample.Position, order: sample.Order, workers: sample.Workers, pairTarget: sample.PairTarget}
+	return sampleKey{library: sample.Library, operation: sample.Operation, direction: sample.Direction, cache: sample.Cache, output: sample.Output, size: sample.Size, round: sample.Round, position: sample.Position, order: sample.Order, workers: sample.Workers, pairTarget: sample.PairTarget}
 }
 
 func verifyRawSamples(report Report) error {
@@ -196,7 +283,7 @@ func verifyRawSamples(report Report) error {
 	keys := make(map[sampleKey]struct{}, len(report.Samples))
 	targets := make(map[string]struct{})
 	for _, sample := range report.Samples {
-		if sample.Library == "" || sample.Operation == "" || sample.Size < 1 || sample.Round < 0 || sample.ElapsedNS < 1 || sample.Iterations < 1 || sample.Workers < 1 {
+		if sample.Library == "" || sample.Operation == "" || sample.Size < 1 || sample.Round < 0 || sample.ElapsedNS < 1 || sample.Iterations < 1 || sample.Workers < 1 || sample.Output != "" && sample.Output != OutputAllocated && sample.Output != OutputCallerBuffer {
 			return fmt.Errorf("invalid sample %+v", sample)
 		}
 		key := keyForSample(sample)
@@ -205,7 +292,7 @@ func verifyRawSamples(report Report) error {
 		}
 		keys[key] = struct{}{}
 		if sample.PairTarget == "" {
-			if sample.Order != "baseline" && sample.Order != "mtproto" {
+			if sample.Order != "baseline" && sample.Order != "mtproto" && sample.Order != "caller-buffer" {
 				return fmt.Errorf("unpaired AES sample %+v", key)
 			}
 			continue
@@ -280,7 +367,7 @@ func verifyPairResults(expected, actual []PairResult) error {
 	for index := range expected {
 		left := expected[index]
 		right := actual[index]
-		if left.Library != right.Library || left.PairTarget != right.PairTarget || left.Direction != right.Direction || left.Cache != right.Cache || left.Size != right.Size || left.Verdict != right.Verdict || len(left.Ratios) != len(right.Ratios) {
+		if left.Library != right.Library || left.PairTarget != right.PairTarget || left.Direction != right.Direction || left.Cache != right.Cache || left.Size != right.Size || left.Rounds != right.Rounds || left.Eligible != right.Eligible || left.Verdict != right.Verdict || len(left.Ratios) != len(right.Ratios) {
 			return fmt.Errorf("pair result identity mismatch at %d", index)
 		}
 		for ratio := range left.Ratios {
@@ -310,7 +397,7 @@ func verifySameSamples(left, right []Sample) error {
 		if !ok {
 			return fmt.Errorf("CSV has unexpected sample %+v", keyForSample(sample))
 		}
-		if expected.ElapsedNS != sample.ElapsedNS || expected.Iterations != sample.Iterations || expected.Checksum != sample.Checksum || !expected.At.Equal(sample.At) {
+		if expected.ElapsedNS != sample.ElapsedNS || expected.Iterations != sample.Iterations || expected.Output != sample.Output || expected.TargetNS != sample.TargetNS || expected.DurationQualified != sample.DurationQualified || expected.Checksum != sample.Checksum || !expected.At.Equal(sample.At) {
 			return fmt.Errorf("CSV sample differs for %+v", keyForSample(sample))
 		}
 	}

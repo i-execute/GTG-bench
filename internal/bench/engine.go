@@ -33,16 +33,19 @@ func Run(options Options) (report Report, err error) {
 		workers = 1
 	}
 	environment := DetectEnvironment()
+	rounds := roundsFor(mode)
 	report = Report{
 		Schema:            "gtg-bench/v2",
 		ReportFormat:      "gtg-bench/v2",
 		PairingGuaranteed: true,
 		Started:           started,
 		Mode:              mode,
+		Rounds:            rounds,
+		FastApproximate:   mode == Fast,
 		Workers:           workers,
 		Environment:       environment,
 		Provenance:        collectProvenance(started, mode, environment, options),
-		Methodology:       "AES-256-IGE and MTProto Seal/Open. Each AES comparator is byte-qualified against GTG ciphertext and reverse-decryption before timing. Timed pairs alternate ABBA and BAAB only in single-worker mode. Small-call iterations are calibrated against the observed timer resolution. All samples are retained. Ratios are GTG elapsed time divided by comparator elapsed time.",
+		Methodology:       "AES-256-IGE and MTProto Seal/Open. Comparator pairs use newly allocated exact-size output on both sides and alternate ABBA and BAAB in single-worker mode. GTG caller-buffer measurements are retained separately and are not comparable by API shape. Every retained sample is extended to the mode duration target; samples below target are marked and excluded from paired verdicts. Ratios use ns/op.",
 	}
 	defer func() {
 		report.Finished = time.Now().UTC()
@@ -156,18 +159,14 @@ func Run(options Options) (report Report, err error) {
 	if report.Mode == Full {
 		caches = append(caches, Cold)
 	}
-	rounds := 4
-	if report.Mode == Full {
-		rounds = 8
-	}
 	for _, size := range sizes {
 		iterations := iterationsFor(size, report.Mode)
-		if size <= 64 {
+		if size >= 16 {
 			calibrated, calibrationErr := calibratedIGEIterations(instance, key, iv, size, report.Mode, resolution, workers)
 			if calibrationErr != nil {
 				return report, calibrationErr
 			}
-			iterations = min(calibrated, iterations)
+			iterations = calibrated
 		}
 		for _, direction := range []Direction{Encrypt, Decrypt} {
 			for _, cache := range caches {
@@ -175,18 +174,44 @@ func Run(options Options) (report Report, err error) {
 					options.Progress(fmt.Sprintf("%s %s %s: %s", humanBytes(size), direction, cache, "GTG baseline"))
 				}
 				for round := 0; round < rounds; round++ {
-					if hasSample(report.Samples, Sample{Library: "GTG", Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: 0, Order: "baseline", Workers: workers}) {
-						continue
-					}
-					elapsed, checksum, runErr := measureGTG(instance, key, iv, size, direction, iterations, cache == Cold, round, workers)
-					if runErr != nil {
-						return report, runErr
-					}
-					sample := Sample{Library: "GTG", Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: 0, Order: "baseline", ElapsedNS: elapsed, Iterations: iterations * workers, Workers: workers, Checksum: checksum, At: time.Now().UTC()}
-					if !hasSample(report.Samples, sample) {
-						report.Samples = append(report.Samples, sample)
+					baseline := Sample{Library: "GTG", Operation: "AES-256-IGE", Direction: direction, Cache: cache, Output: OutputAllocated, Size: size, Round: round, Position: 0, Order: "baseline", Workers: workers}
+					if !hasSample(report.Samples, baseline) {
+						elapsed, checksum, actualIterations, runErr := qualifiedMeasurement(report.Mode, iterations, func(value int) (int64, uint64, error) {
+							return measureGTGAllocated(instance, key, iv, size, direction, value, cache == Cold, round, workers)
+						})
+						if runErr != nil {
+							return report, runErr
+						}
+						baseline.ElapsedNS = elapsed
+						baseline.Iterations = actualIterations
+						baseline.TargetNS = measurementTarget(report.Mode, 0).Nanoseconds()
+						baseline.DurationQualified = elapsed >= baseline.TargetNS
+						baseline.Checksum = checksum
+						baseline.At = time.Now().UTC()
+						report.Samples = append(report.Samples, baseline)
 						if err := checkpoint(ctx, options, report); err != nil {
 							return report, err
+						}
+					}
+					if workers == 1 {
+						caller := Sample{Library: "GTG", Operation: "AES-256-IGE caller buffer", Direction: direction, Cache: cache, Output: OutputCallerBuffer, Size: size, Round: round, Position: 0, Order: "caller-buffer", Workers: 1}
+						if !hasSample(report.Samples, caller) {
+							elapsed, checksum, actualIterations, runErr := qualifiedMeasurement(report.Mode, iterations, func(value int) (int64, uint64, error) {
+								return measureGTG(instance, key, iv, size, direction, value, cache == Cold, round, 1)
+							})
+							if runErr != nil {
+								return report, runErr
+							}
+							caller.ElapsedNS = elapsed
+							caller.Iterations = actualIterations
+							caller.TargetNS = measurementTarget(report.Mode, 0).Nanoseconds()
+							caller.DurationQualified = elapsed >= caller.TargetNS
+							caller.Checksum = checksum
+							caller.At = time.Now().UTC()
+							report.Samples = append(report.Samples, caller)
+							if err := checkpoint(ctx, options, report); err != nil {
+								return report, err
+							}
 						}
 					}
 				}
@@ -205,28 +230,40 @@ func Run(options Options) (report Report, err error) {
 							orderName = "BAAB"
 						}
 						for position, side := range order {
-							if hasSample(report.Samples, Sample{Library: side, PairTarget: library, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: position + 1, Order: orderName, Workers: workers}) {
+							sample := Sample{Library: side, PairTarget: library, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Output: OutputAllocated, Size: size, Round: round, Position: position + 1, Order: orderName, Workers: 1}
+							if hasSample(report.Samples, sample) {
 								continue
 							}
 							var elapsed int64
 							var checksum uint64
+							var actualIterations int
 							var runErr error
 							if side == "GTG" {
-								elapsed, checksum, runErr = measureGTG(instance, key, iv, size, direction, iterations, cache == Cold, round*4+position, workers)
+								elapsed, checksum, actualIterations, runErr = qualifiedMeasurement(report.Mode, iterations, func(value int) (int64, uint64, error) {
+									return measureGTGAllocated(instance, key, iv, size, direction, value, cache == Cold, round*4+position, 1)
+								})
 							} else {
-								response, requestErr := harness.measure(library, direction, size, iterations, cache == Cold)
-								if requestErr != nil {
-									runErr = requestErr
-								} else if !response.OK {
-									runErr = fmt.Errorf("%s measurement: %s", library, response.Reason)
-								} else {
-									elapsed, checksum = response.ElapsedNS, response.Checksum
-								}
+								elapsed, checksum, actualIterations, runErr = qualifiedMeasurement(report.Mode, iterations, func(value int) (int64, uint64, error) {
+									response, requestErr := harness.measure(library, direction, size, value, cache == Cold)
+									if requestErr != nil {
+										return 0, 0, requestErr
+									}
+									if !response.OK {
+										return 0, 0, fmt.Errorf("%s measurement: %s", library, response.Reason)
+									}
+									return response.ElapsedNS, response.Checksum, nil
+								})
 							}
 							if runErr != nil {
 								return report, runErr
 							}
-							report.Samples = append(report.Samples, Sample{Library: side, PairTarget: library, Operation: "AES-256-IGE", Direction: direction, Cache: cache, Size: size, Round: round, Position: position + 1, Order: orderName, ElapsedNS: elapsed, Iterations: iterations * workers, Workers: workers, Checksum: checksum, At: time.Now().UTC()})
+							sample.ElapsedNS = elapsed
+							sample.Iterations = actualIterations
+							sample.TargetNS = measurementTarget(report.Mode, 0).Nanoseconds()
+							sample.DurationQualified = elapsed >= sample.TargetNS
+							sample.Checksum = checksum
+							sample.At = time.Now().UTC()
+							report.Samples = append(report.Samples, sample)
 							if err := checkpoint(ctx, options, report); err != nil {
 								return report, err
 							}
@@ -247,9 +284,33 @@ func Run(options Options) (report Report, err error) {
 
 func calibratedIGEIterations(instance *ige.IGE, key, iv []byte, size int, mode Mode, resolution time.Duration, workers int) (int, error) {
 	return calibratedIterations(mode, resolution, func(iterations int) (int64, error) {
-		elapsed, _, err := measureGTG(instance, key, iv, size, Encrypt, iterations, false, 0, workers)
+		elapsed, _, err := measureGTGAllocated(instance, key, iv, size, Encrypt, iterations, false, 0, workers)
 		return elapsed, err
 	})
+}
+
+func qualifiedMeasurement(mode Mode, iterations int, measure func(int) (int64, uint64, error)) (int64, uint64, int, error) {
+	target := measurementTarget(mode, 0).Nanoseconds()
+	for {
+		elapsed, checksum, err := measure(iterations)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		if elapsed >= target {
+			return elapsed, checksum, iterations, nil
+		}
+		if iterations > int(^uint(0)>>1)/2 {
+			return elapsed, checksum, iterations, nil
+		}
+		next := iterations * 2
+		if elapsed > 0 {
+			candidate := int((target+elapsed-1)/elapsed) * iterations
+			if candidate > iterations {
+				next = candidate
+			}
+		}
+		iterations = next
+	}
 }
 
 func appendMTProtoSamples(ctx context.Context, report *Report, options Options, resolution time.Duration) error {
@@ -263,31 +324,36 @@ func appendMTProtoSamples(ctx context.Context, report *Report, options Options, 
 			options.Progress(fmt.Sprintf("%s MTProto Seal/Open", humanBytes(size)))
 		}
 		iterations := iterationsFor(size, report.Mode)
-		if size <= 64 {
+		if size >= 16 {
 			calibrated, err := calibratedMTProtoIterations(key, size, report.Mode, resolution)
 			if err != nil {
 				return err
 			}
-			iterations = min(calibrated, iterations)
-		}
-		rounds := 4
-		if report.Mode == Full {
-			rounds = 8
+			iterations = calibrated
 		}
 		for _, direction := range []Direction{Encrypt, Decrypt} {
-			for round := 0; round < rounds; round++ {
+			for round := 0; round < report.Rounds; round++ {
 				operation := "MTProto Seal"
 				if direction == Decrypt {
 					operation = "MTProto Open"
 				}
-				if hasSample(report.Samples, Sample{Library: "GTG", Operation: operation, Direction: direction, Cache: Hot, Size: size, Round: round, Position: 0, Order: "mtproto", Workers: report.Workers}) {
+				sample := Sample{Library: "GTG", Operation: operation, Direction: direction, Cache: Hot, Output: OutputCallerBuffer, Size: size, Round: round, Position: 0, Order: "mtproto", Workers: report.Workers}
+				if hasSample(report.Samples, sample) {
 					continue
 				}
-				elapsed, checksum, err := measureMTProto(key, size, direction, iterations)
+				elapsed, checksum, actualIterations, err := qualifiedMeasurement(report.Mode, iterations, func(value int) (int64, uint64, error) {
+					return measureMTProto(key, size, direction, value)
+				})
 				if err != nil {
 					return err
 				}
-				report.Samples = append(report.Samples, Sample{Library: "GTG", Operation: operation, Direction: direction, Cache: Hot, Size: size, Round: round, Position: 0, Order: "mtproto", ElapsedNS: elapsed, Iterations: iterations, Workers: report.Workers, Checksum: checksum, At: time.Now().UTC()})
+				sample.ElapsedNS = elapsed
+				sample.Iterations = actualIterations
+				sample.TargetNS = measurementTarget(report.Mode, 0).Nanoseconds()
+				sample.DurationQualified = elapsed >= sample.TargetNS
+				sample.Checksum = checksum
+				sample.At = time.Now().UTC()
+				report.Samples = append(report.Samples, sample)
 				if err := checkpoint(ctx, options, *report); err != nil {
 					return err
 				}
@@ -384,6 +450,41 @@ func measureGTG(instance *ige.IGE, key, iv []byte, size int, direction Direction
 		return measureGTGOne(instance, key, iv, size, direction, iterations, cold, slot)
 	}
 	return measureGTGParallel(key, iv, size, direction, iterations, cold, slot, workers)
+}
+
+func measureGTGAllocated(instance *ige.IGE, key, iv []byte, size int, direction Direction, iterations int, cold bool, slot, workers int) (int64, uint64, error) {
+	if workers > 1 {
+		return measureGTG(instance, key, iv, size, direction, iterations, cold, slot, workers)
+	}
+	plain := pattern(size, 31)
+	input := plain
+	if direction == Decrypt {
+		input = make([]byte, size)
+		if err := instance.Encrypt(input, plain, iv); err != nil {
+			return 0, 0, err
+		}
+		clear(plain)
+		plain = nil
+	}
+	if cold {
+		evict(size, slot)
+	}
+	start := monotonicNow()
+	var checksum uint64
+	for index := 0; index < iterations; index++ {
+		output := make([]byte, size)
+		var err error
+		if direction == Encrypt {
+			err = instance.Encrypt(output, input, iv)
+		} else {
+			err = instance.Decrypt(output, input, iv)
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		checksum ^= uint64(output[0])<<8 | uint64(output[len(output)-1])
+	}
+	return monotonicElapsed(start, monotonicNow()), checksum, nil
 }
 
 func measureGTGOne(instance *ige.IGE, key, iv []byte, size int, direction Direction, iterations int, cold bool, slot int) (int64, uint64, error) {
@@ -541,10 +642,9 @@ func plannedSampleCount(mode Mode, targets, workers int) int {
 		workers = 1
 	}
 	sizes := len(sizesFor(mode))
-	rounds := 4
+	rounds := roundsFor(mode)
 	caches := 1
 	if mode == Full {
-		rounds = 8
 		caches = 2
 	}
 	baseline := sizes * 2 * caches * rounds
@@ -552,8 +652,9 @@ func plannedSampleCount(mode Mode, targets, workers int) int {
 		return baseline
 	}
 	paired := targets * sizes * 2 * caches * rounds * 4
+	caller := sizes * 2 * caches * rounds
 	mtproto := sizes * 2 * rounds
-	return baseline + paired + mtproto
+	return baseline + paired + caller + mtproto
 }
 
 func expectedSampleCount(mode Mode, qualified int, workers int) int {
@@ -561,51 +662,54 @@ func expectedSampleCount(mode Mode, qualified int, workers int) int {
 }
 
 func iterationsFor(size int, mode Mode) int {
-	target := 2 * 1024 * 1024
+	return 1
+}
+
+func roundsFor(mode Mode) int {
 	if mode == Full {
-		target = 16 * 1024 * 1024
+		return 30
 	}
-	iterations := target / size
-	if iterations < 1 {
-		iterations = 1
-	}
-	limit := 1024
-	if mode == Full {
-		limit = 16384
-	}
-	if iterations > limit {
-		iterations = limit
-	}
-	return iterations
+	return 4
 }
 
 func analyzePair(samples []Sample, library string, direction Direction, cache CacheMode, size, rounds int) PairResult {
-	result := PairResult{Library: library, PairTarget: library, Direction: direction, Cache: cache, Size: size}
+	result := PairResult{Library: library, PairTarget: library, Direction: direction, Cache: cache, Size: size, Rounds: rounds}
 	for round := 0; round < rounds; round++ {
-		var gtgTotal int64
-		var otherTotal int64
+		var gtgTotal float64
+		var otherTotal float64
 		var gtgCount int
 		var otherCount int
+		eligible := true
 		for _, sample := range samples {
-			if sample.PairTarget != library || sample.Direction != direction || sample.Cache != cache || sample.Size != size || sample.Round != round || sample.Order == "baseline" {
+			if sample.PairTarget != library || sample.Operation != "AES-256-IGE" || sample.Direction != direction || sample.Cache != cache || sample.Size != size || sample.Round != round {
 				continue
 			}
+			if sample.TargetNS > 0 && !sample.DurationQualified {
+				eligible = false
+			}
+			iterations := sample.Iterations
+			if iterations < 1 {
+				iterations = 1
+			}
 			if sample.Library == "GTG" {
-				gtgTotal += sample.ElapsedNS
+				gtgTotal += float64(sample.ElapsedNS) / float64(iterations)
 				gtgCount++
 			}
 			if sample.Library == library {
-				otherTotal += sample.ElapsedNS
+				otherTotal += float64(sample.ElapsedNS) / float64(iterations)
 				otherCount++
 			}
 		}
-		if gtgCount > 0 && otherCount > 0 && otherTotal > 0 {
-			result.Ratios = append(result.Ratios, float64(gtgTotal)/float64(gtgCount)/(float64(otherTotal)/float64(otherCount)))
+		if eligible && gtgCount == 2 && otherCount == 2 && otherTotal > 0 {
+			result.Ratios = append(result.Ratios, (gtgTotal/float64(gtgCount))/(otherTotal/float64(otherCount)))
 		}
 	}
+	result.Eligible = len(result.Ratios)
 	result.GeometricMean = geometricMean(result.Ratios)
 	result.CILow, result.CIHigh = bootstrapCI(result.Ratios)
-	if result.CIHigh < 0.97 {
+	if result.Eligible != result.Rounds {
+		result.Verdict = "inconclusive"
+	} else if result.CIHigh < 0.97 {
 		result.Verdict = "faster"
 	} else if result.CILow > 1.03 {
 		result.Verdict = "slower"
@@ -719,7 +823,7 @@ func driftFlag(values []float64) string {
 
 func hasSample(samples []Sample, candidate Sample) bool {
 	for _, sample := range samples {
-		if sample.Library == candidate.Library && sample.Operation == candidate.Operation && sample.Direction == candidate.Direction && sample.Cache == candidate.Cache && sample.Size == candidate.Size && sample.Round == candidate.Round && sample.Position == candidate.Position && sample.Order == candidate.Order && sample.Workers == candidate.Workers && sample.PairTarget == candidate.PairTarget {
+		if sample.Library == candidate.Library && sample.Operation == candidate.Operation && sample.Direction == candidate.Direction && sample.Cache == candidate.Cache && sample.Output == candidate.Output && sample.Size == candidate.Size && sample.Round == candidate.Round && sample.Position == candidate.Position && sample.Order == candidate.Order && sample.Workers == candidate.Workers && sample.PairTarget == candidate.PairTarget {
 			return true
 		}
 	}

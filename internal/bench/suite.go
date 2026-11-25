@@ -308,6 +308,13 @@ func summarizeWorkers(root string, entries []ManifestEntry) ([]WorkerSummary, []
 			summary.NoiseWarning = "spread exceeds 15%"
 			warnings = append(warnings, fmt.Sprintf("worker level %d has spread %.1f%%", level, spread*100))
 		}
+		if runtime.NumCPU() < level {
+			if summary.NoiseWarning != "" {
+				summary.NoiseWarning += "; "
+			}
+			summary.NoiseWarning += "visible CPUs are fewer than workers; scaling series is not credible"
+			warnings = append(warnings, fmt.Sprintf("worker level %d exceeds %d visible CPUs", level, runtime.NumCPU()))
+		}
 		result = append(result, summary)
 	}
 	return result, warnings, nil
@@ -316,7 +323,7 @@ func summarizeWorkers(root string, entries []ManifestEntry) ([]WorkerSummary, []
 func writeWorkerMarkdown(path string, summaries []WorkerSummary) error {
 	var builder strings.Builder
 	builder.WriteString("# Worker series\n\n")
-	builder.WriteString("GTG uses Go goroutines. Python comparators are separate processes and are excluded from this series; no CPython GIL claim applies.\n\n")
+	builder.WriteString("GTG uses Go goroutines. Python comparators are separate processes and are excluded from this series; no CPython GIL claim applies. Throughput is size times iterations per worker times workers divided by wall-clock seconds.\n\n")
 	builder.WriteString("| Workers | Repeats | Median MiB/s | Spread | Efficiency | Warning |\n|---:|---:|---:|---:|---:|---|\n")
 	for _, summary := range summaries {
 		builder.WriteString(fmt.Sprintf("| %d | %d | %.2f | %.2f%% | %.3f | %s |\n", summary.Workers, summary.Repeats, summary.MedianMiBPS, summary.Spread*100, summary.Efficiency, summary.NoiseWarning))
@@ -327,7 +334,7 @@ func writeWorkerMarkdown(path string, summaries []WorkerSummary) error {
 func workerThroughput(report Report) float64 {
 	for _, sample := range report.Samples {
 		if sample.Library == "GTG" && sample.Operation == "AES-256-IGE" && sample.Direction == Encrypt && sample.Cache == Hot && sample.Size == 1024*1024 && sample.Order == "baseline" && sample.ElapsedNS > 0 {
-			return float64(sample.Size*sample.Iterations) / float64(sample.ElapsedNS) * 1e9 / (1024 * 1024)
+			return float64(sample.Size*sample.Iterations*sample.Workers) / float64(sample.ElapsedNS) * 1e9 / (1024 * 1024)
 		}
 	}
 	return 0

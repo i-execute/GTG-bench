@@ -35,6 +35,15 @@
 - Provenance records the benchmark commit/tool version, GTG tag, Go/Python/library versions and package source, compiler/flags, command, mode/environment, OS/kernel/architecture, virtualization/WSL, timing interval, and executable SHA-256. Virtualized or WSL reports carry a not-bare-metal warning.
 - Windows timing uses `QueryPerformanceCounter` and `QueryPerformanceFrequency`; Windows-specific metadata is recorded when available, otherwise as `unavailable`. Linux validation cannot substitute for native Windows or Ryzen/Zen 4 evidence.
 
+## Protocol checkpoint A
+
+- Fast retained samples target at least 5 ms and are explicitly labeled approximate. Full retained samples target at least 100 ms and use 30 rounds per cell.
+- The iteration calibration no longer imposes a fixed iteration ceiling. A retained measurement is retried with more iterations until it reaches the target or integer capacity is exhausted; below-target samples are marked duration-unqualified and paired verdicts become inconclusive.
+- V2 reports now retain `rounds`, the fast approximation flag, per-sample duration target/qualification, output form, and iterations per worker. CSV preserves the same fields.
+- Python comparisons use the GTG allocated-output form. Caller-buffer GTG samples are separate, visibly labeled non-comparable API-form data.
+- With three qualified comparators, the current planned anchors are 720 fast samples and 26,100 full samples. The full expansion is deliberate: 30-round paired evidence and caller-buffer controls are retained rather than substituted by short runs.
+- Worker throughput is `size × iterations_per_worker × workers / wall_clock_seconds`; worker series with fewer visible CPUs than workers are marked not credible.
+
 ## Delivery validation scope
 
 1. Validate Linux behavior locally without making non-local performance claims.

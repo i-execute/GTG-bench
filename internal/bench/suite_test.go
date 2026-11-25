@@ -6,6 +6,13 @@ import (
 	"testing"
 )
 
+func TestWorkerThroughputUsesPerWorkerIterations(t *testing.T) {
+	report := Report{Samples: []Sample{{Library: "GTG", Operation: "AES-256-IGE", Direction: Encrypt, Cache: Hot, Output: OutputAllocated, Size: 1024 * 1024, Order: "baseline", Iterations: 3, Workers: 2, ElapsedNS: 2_000_000_000}}}
+	if got := workerThroughput(report); got != 3 {
+		t.Fatalf("throughput=%f want=3", got)
+	}
+}
+
 func TestSuiteTaskPlan(t *testing.T) {
 	tasks := suiteTasks(SuiteOptions{FastRuns: 20, IncludeFull: true, WorkerRepeats: 5, WorkerLevels: []int{1, 2}})
 	fast := 0

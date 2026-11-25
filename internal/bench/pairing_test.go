@@ -11,17 +11,18 @@ func TestPlannedSampleCounts(t *testing.T) {
 	derived := func(sizes, rounds, caches, targets int) int {
 		baseline := sizes * 2 * caches * rounds
 		paired := targets * sizes * 2 * caches * rounds * 4
+		caller := sizes * 2 * caches * rounds
 		mtproto := sizes * 2 * rounds
-		return baseline + paired + mtproto
+		return baseline + paired + caller + mtproto
 	}
-	if want, got := derived(6, 4, 1, 3), plannedSampleCount(Fast, 3, 1); want != 672 || got != want {
-		t.Fatalf("fast samples = %d, formula = %d, literal anchor = 672", got, want)
+	if want, got := derived(6, 4, 1, 3), plannedSampleCount(Fast, 3, 1); want != 720 || got != want {
+		t.Fatalf("fast samples = %d, formula = %d, literal anchor = 720", got, want)
 	}
-	if want, got := derived(15, 8, 2, 3), plannedSampleCount(Full, 3, 1); want != 6480 || got != want {
-		t.Fatalf("full samples = %d, formula = %d, literal anchor = 6480", got, want)
+	if want, got := derived(15, 30, 2, 3), plannedSampleCount(Full, 3, 1); want != 26100 || got != want {
+		t.Fatalf("full samples = %d, formula = %d, literal anchor = 26100", got, want)
 	}
-	if got := plannedSampleCount(Fast, 0, 1); got != 96 {
-		t.Fatalf("fast GTG-only samples = %d, want 96", got)
+	if got := plannedSampleCount(Fast, 0, 1); got != 144 {
+		t.Fatalf("fast GTG-only samples = %d, want 144", got)
 	}
 	if got := plannedSampleCount(Fast, 0, 2); got != 48 {
 		t.Fatalf("fast parallel GTG-only samples = %d, want 48", got)

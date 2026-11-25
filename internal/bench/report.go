@@ -83,18 +83,22 @@ func WriteMarkdown(path string, report Report) error {
 		builder.WriteString(fmt.Sprintf("| %s | %t | %t | %s | %s |\n", escapeCell(qualification.Library), qualification.Available, qualification.Qualified, escapeCell(qualification.Version), escapeCell(qualification.Reason)))
 	}
 	if report.PairingGuaranteed {
-		builder.WriteString("\n## Paired results\n\nThe ratio is GTG time divided by comparator time. Faster requires the complete 95% paired-ratio interval below 0.97. Slower requires it above 1.03. All other rows are parity.\n\n")
-		builder.WriteString("| Comparator | Direction | Cache | Size | Ratio | 95% CI | Verdict | Flags |\n|---|---|---|---:|---:|---:|---|---|\n")
+		label := "full protocol"
+		if report.FastApproximate {
+			label = "fast approximate protocol"
+		}
+		builder.WriteString(fmt.Sprintf("\n## Paired results\n\n%s. GTG and comparator rows use freshly allocated output. The ratio is GTG ns/op divided by comparator ns/op. Faster requires the complete 95%% paired-ratio interval below 0.97. Slower requires it above 1.03. A round below its duration target is excluded and produces an inconclusive row.\n\n", label))
+		builder.WriteString("| Comparator | Direction | Cache | Size | Eligible/rounds | Ratio | 95% CI | Verdict | Flags |\n|---|---|---|---:|---:|---:|---:|---|---|\n")
 		for _, result := range report.Pairs {
 			flags := strings.Trim(strings.Join([]string{result.Noise, result.Drift}, "; "), "; ")
-			builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %.4f | [%.4f, %.4f] | %s | %s |\n", escapeCell(result.Library), result.Direction, result.Cache, humanBytes(result.Size), result.GeometricMean, result.CILow, result.CIHigh, result.Verdict, escapeCell(flags)))
+			builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %d/%d | %.4f | [%.4f, %.4f] | %s | %s |\n", escapeCell(result.Library), result.Direction, result.Cache, humanBytes(result.Size), result.Eligible, result.Rounds, result.GeometricMean, result.CILow, result.CIHigh, result.Verdict, escapeCell(flags)))
 		}
 	} else {
 		builder.WriteString("\n## Paired results\n\nPairing is not guaranteed for this legacy report. It is excluded from paired summaries and copyable Markdown results.\n")
 	}
-	builder.WriteString("\n## GTG operation samples\n\n| Operation | Direction | Cache | Size | Median ns/op | Iterations | Workers | Samples |\n|---|---|---|---:|---:|---:|---:|---:|\n")
+	builder.WriteString("\n## GTG operation samples\n\nCaller-buffer rows are not comparable by API shape with Python bytes-returning calls.\n\n| Operation | Direction | Cache | Output form | Size | Median ns/op | Iterations per worker | Workers | Samples |\n|---|---|---|---|---:|---:|---:|---:|---:|\n")
 	for _, row := range operationRows(report.Samples) {
-		builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %.1f | %d | %d | %d |\n", escapeCell(row.Operation), row.Direction, row.Cache, humanBytes(row.Size), row.NSPerOperation, row.Iterations, row.Workers, row.Count))
+		builder.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %s | %.1f | %d | %d | %d |\n", escapeCell(row.Operation), row.Direction, row.Cache, row.Output, humanBytes(row.Size), row.NSPerOperation, row.Iterations, row.Workers, row.Count))
 	}
 	builder.WriteString("\n## Warnings\n\n")
 	if len(report.Warnings) == 0 {
@@ -124,15 +128,34 @@ func ReadCSV(path string) (Report, error) {
 	for index, value := range header {
 		columns[value] = index
 	}
-	required := []string{"library", "operation", "direction", "cache", "size", "round", "position", "order", "elapsed_ns", "iterations", "workers", "checksum", "at"}
+	required := []string{"library", "operation", "direction", "cache", "size", "round", "position", "order", "elapsed_ns", "workers", "checksum", "at"}
 	for _, name := range required {
 		if _, ok := columns[name]; !ok {
 			return Report{}, fmt.Errorf("CSV is missing %s", name)
 		}
 	}
+	iterationColumn := "iterations_per_worker"
+	if _, ok := columns[iterationColumn]; !ok {
+		iterationColumn = "iterations"
+		if _, ok := columns[iterationColumn]; !ok {
+			return Report{}, fmt.Errorf("CSV is missing iterations_per_worker")
+		}
+	}
 	hasTarget := false
 	if _, ok := columns["pair_target"]; ok {
 		hasTarget = true
+	}
+	hasOutput := false
+	if _, ok := columns["output_mode"]; ok {
+		hasOutput = true
+	}
+	hasTargetNS := false
+	if _, ok := columns["target_ns"]; ok {
+		hasTargetNS = true
+	}
+	hasDurationQualified := false
+	if _, ok := columns["duration_qualified"]; ok {
+		hasDurationQualified = true
 	}
 	report := Report{Schema: "gtg-bench/v1", ReportFormat: "gtg-bench/v1", PairingGuaranteed: false, Workers: 1}
 	if hasTarget {
@@ -170,7 +193,7 @@ func ReadCSV(path string) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
-		iterations, err := integer("iterations")
+		iterations, err := integer(iterationColumn)
 		if err != nil {
 			return Report{}, err
 		}
@@ -186,9 +209,24 @@ func ReadCSV(path string) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
-		sample := Sample{Library: record[columns["library"]], Operation: record[columns["operation"]], Direction: Direction(record[columns["direction"]]), Cache: CacheMode(record[columns["cache"]]), Size: size, Round: round, Position: position, Order: record[columns["order"]], ElapsedNS: elapsed, Iterations: iterations, Workers: workers, Checksum: checksum, At: at}
+		sample := Sample{Library: record[columns["library"]], Operation: record[columns["operation"]], Direction: Direction(record[columns["direction"]]), Cache: CacheMode(record[columns["cache"]]), Output: OutputAllocated, Size: size, Round: round, Position: position, Order: record[columns["order"]], ElapsedNS: elapsed, Iterations: iterations, Workers: workers, DurationQualified: true, Checksum: checksum, At: at}
 		if hasTarget {
 			sample.PairTarget = record[columns["pair_target"]]
+		}
+		if hasOutput {
+			sample.Output = OutputMode(record[columns["output_mode"]])
+		}
+		if hasTargetNS {
+			sample.TargetNS, err = signed("target_ns")
+			if err != nil {
+				return Report{}, err
+			}
+		}
+		if hasDurationQualified {
+			sample.DurationQualified, err = strconv.ParseBool(record[columns["duration_qualified"]])
+			if err != nil {
+				return Report{}, err
+			}
 		}
 		report.Samples = append(report.Samples, sample)
 		if workers > report.Workers {
@@ -212,11 +250,11 @@ func WriteCSV(path string, report Report) error {
 	}
 	defer file.Close()
 	writer := csv.NewWriter(file)
-	if err := writer.Write([]string{"library", "pair_target", "operation", "direction", "cache", "size", "round", "position", "order", "elapsed_ns", "iterations", "workers", "checksum", "at"}); err != nil {
+	if err := writer.Write([]string{"library", "pair_target", "operation", "direction", "cache", "output_mode", "size", "round", "position", "order", "elapsed_ns", "iterations_per_worker", "workers", "target_ns", "duration_qualified", "checksum", "at"}); err != nil {
 		return err
 	}
 	for _, sample := range report.Samples {
-		if err := writer.Write([]string{sample.Library, sample.PairTarget, sample.Operation, string(sample.Direction), string(sample.Cache), strconv.Itoa(sample.Size), strconv.Itoa(sample.Round), strconv.Itoa(sample.Position), sample.Order, strconv.FormatInt(sample.ElapsedNS, 10), strconv.Itoa(sample.Iterations), strconv.Itoa(sample.Workers), strconv.FormatUint(sample.Checksum, 10), sample.At.Format("2006-01-02T15:04:05.999999999Z")}); err != nil {
+		if err := writer.Write([]string{sample.Library, sample.PairTarget, sample.Operation, string(sample.Direction), string(sample.Cache), string(sample.Output), strconv.Itoa(sample.Size), strconv.Itoa(sample.Round), strconv.Itoa(sample.Position), sample.Order, strconv.FormatInt(sample.ElapsedNS, 10), strconv.Itoa(sample.Iterations), strconv.Itoa(sample.Workers), strconv.FormatInt(sample.TargetNS, 10), strconv.FormatBool(sample.DurationQualified), strconv.FormatUint(sample.Checksum, 10), sample.At.Format("2006-01-02T15:04:05.999999999Z")}); err != nil {
 			return err
 		}
 	}
@@ -228,6 +266,7 @@ type operationRow struct {
 	Operation      string
 	Direction      Direction
 	Cache          CacheMode
+	Output         OutputMode
 	Size           int
 	NSPerOperation float64
 	Iterations     int
@@ -249,6 +288,7 @@ func operationRows(samples []Sample) []operationRow {
 		operation string
 		direction Direction
 		cache     CacheMode
+		output    OutputMode
 		size      int
 		workers   int
 	}
@@ -258,7 +298,7 @@ func operationRows(samples []Sample) []operationRow {
 		if sample.Library != "GTG" || sample.Order == "baseline" || sample.Operation == "AES-256-IGE" || sample.Iterations <= 0 {
 			continue
 		}
-		item := key{operation: sample.Operation, direction: sample.Direction, cache: sample.Cache, size: sample.Size, workers: sample.Workers}
+		item := key{operation: sample.Operation, direction: sample.Direction, cache: sample.Cache, output: sample.Output, size: sample.Size, workers: sample.Workers}
 		groups[item] = append(groups[item], float64(sample.ElapsedNS)/float64(sample.Iterations))
 		iterations[item] = sample.Iterations
 	}
@@ -270,7 +310,7 @@ func operationRows(samples []Sample) []operationRow {
 		if len(values)%2 == 0 {
 			median = (values[middle-1] + values[middle]) / 2
 		}
-		rows = append(rows, operationRow{Operation: item.operation, Direction: item.direction, Cache: item.cache, Size: item.size, NSPerOperation: median, Iterations: iterations[item], Workers: item.workers, Count: len(values)})
+		rows = append(rows, operationRow{Operation: item.operation, Direction: item.direction, Cache: item.cache, Output: item.output, Size: item.size, NSPerOperation: median, Iterations: iterations[item], Workers: item.workers, Count: len(values)})
 	}
 	sort.Slice(rows, func(left, right int) bool {
 		if rows[left].Operation != rows[right].Operation {

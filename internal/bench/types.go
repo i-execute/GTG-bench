@@ -26,21 +26,31 @@ const (
 	Cold CacheMode = "cold"
 )
 
+type OutputMode string
+
+const (
+	OutputAllocated    OutputMode = "allocated"
+	OutputCallerBuffer OutputMode = "caller_buffer"
+)
+
 type Sample struct {
-	Library    string    `json:"library"`
-	PairTarget string    `json:"pair_target"`
-	Operation  string    `json:"operation"`
-	Direction  Direction `json:"direction"`
-	Cache      CacheMode `json:"cache"`
-	Size       int       `json:"size"`
-	Round      int       `json:"round"`
-	Position   int       `json:"position"`
-	Order      string    `json:"order"`
-	ElapsedNS  int64     `json:"elapsed_ns"`
-	Iterations int       `json:"iterations"`
-	Workers    int       `json:"workers"`
-	Checksum   uint64    `json:"checksum"`
-	At         time.Time `json:"at"`
+	Library           string     `json:"library"`
+	PairTarget        string     `json:"pair_target"`
+	Operation         string     `json:"operation"`
+	Direction         Direction  `json:"direction"`
+	Cache             CacheMode  `json:"cache"`
+	Output            OutputMode `json:"output_mode"`
+	Size              int        `json:"size"`
+	Round             int        `json:"round"`
+	Position          int        `json:"position"`
+	Order             string     `json:"order"`
+	ElapsedNS         int64      `json:"elapsed_ns"`
+	Iterations        int        `json:"iterations_per_worker"`
+	Workers           int        `json:"workers"`
+	TargetNS          int64      `json:"target_ns"`
+	DurationQualified bool       `json:"duration_qualified"`
+	Checksum          uint64     `json:"checksum"`
+	At                time.Time  `json:"at"`
 }
 
 type Qualification struct {
@@ -57,6 +67,8 @@ type PairResult struct {
 	Direction     Direction `json:"direction"`
 	Cache         CacheMode `json:"cache"`
 	Size          int       `json:"size"`
+	Rounds        int       `json:"rounds"`
+	Eligible      int       `json:"eligible_rounds"`
 	Ratios        []float64 `json:"ratios"`
 	GeometricMean float64   `json:"geometric_mean"`
 	CILow         float64   `json:"ci_low"`
@@ -132,6 +144,8 @@ type Report struct {
 	Started           time.Time       `json:"started"`
 	Finished          time.Time       `json:"finished"`
 	Mode              Mode            `json:"mode"`
+	Rounds            int             `json:"rounds"`
+	FastApproximate   bool            `json:"fast_approximate"`
 	Workers           int             `json:"workers"`
 	Environment       Environment     `json:"environment"`
 	Provenance        Provenance      `json:"provenance"`

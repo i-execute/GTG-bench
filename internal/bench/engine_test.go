@@ -120,10 +120,10 @@ func TestVerdictBoundaries(t *testing.T) {
 func pairSamples(library string, gtg []int64, other []int64) []Sample {
 	output := make([]Sample, 0, len(gtg)*4)
 	for round := range gtg {
-		output = append(output, Sample{Library: "GTG", PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 1, Order: "ABBA", ElapsedNS: gtg[round]})
-		output = append(output, Sample{Library: library, PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 2, Order: "ABBA", ElapsedNS: other[round]})
-		output = append(output, Sample{Library: library, PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 3, Order: "ABBA", ElapsedNS: other[round]})
-		output = append(output, Sample{Library: "GTG", PairTarget: library, Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 4, Order: "ABBA", ElapsedNS: gtg[round]})
+		output = append(output, Sample{Library: "GTG", PairTarget: library, Operation: "AES-256-IGE", Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 1, Order: "ABBA", ElapsedNS: gtg[round]})
+		output = append(output, Sample{Library: library, PairTarget: library, Operation: "AES-256-IGE", Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 2, Order: "ABBA", ElapsedNS: other[round]})
+		output = append(output, Sample{Library: library, PairTarget: library, Operation: "AES-256-IGE", Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 3, Order: "ABBA", ElapsedNS: other[round]})
+		output = append(output, Sample{Library: "GTG", PairTarget: library, Operation: "AES-256-IGE", Direction: Encrypt, Cache: Hot, Size: 16, Round: round, Position: 4, Order: "ABBA", ElapsedNS: gtg[round]})
 	}
 	return output
 }

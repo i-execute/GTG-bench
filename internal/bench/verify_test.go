@@ -45,6 +45,19 @@ func TestVerifyCSVRebuildAndDetectsPairTargetCorruption(t *testing.T) {
 	}
 }
 
+func TestVerifyRejectsDurationTargetViolation(t *testing.T) {
+	report := syntheticCompleteReport()
+	report.Samples[0].TargetNS = 1000
+	report.Samples[0].DurationQualified = false
+	directory := t.TempDir()
+	if err := WriteJSON(directory+"/report.json", report); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(directory); err == nil || !strings.Contains(err.Error(), "duration target violation") {
+		t.Fatalf("duration error = %v", err)
+	}
+}
+
 func TestReadLegacyJSONMarksPairingUnavailable(t *testing.T) {
 	directory := t.TempDir()
 	path := directory + "/report.json"
@@ -67,7 +80,7 @@ func TestReadCSVWithoutJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded.Samples) != 672 || len(rebuildPairs(loaded.Samples)) != len(report.Pairs) {
+	if len(loaded.Samples) != 720 || len(rebuildPairs(loaded.Samples)) != len(report.Pairs) {
 		t.Fatalf("CSV rebuild samples=%d pairs=%d", len(loaded.Samples), len(rebuildPairs(loaded.Samples)))
 	}
 	if result, err := Verify(directory); err != nil || result.Reports != 1 {
@@ -108,6 +121,11 @@ func syntheticCompleteReport() Report {
 						appendSample(Sample{Library: side, PairTarget: target, Operation: "AES-256-IGE", Direction: direction, Cache: Hot, Size: size, Round: round, Position: position + 1, Order: order, ElapsedNS: elapsed})
 					}
 				}
+			}
+		}
+		for _, direction := range []Direction{Encrypt, Decrypt} {
+			for round := 0; round < 4; round++ {
+				appendSample(Sample{Library: "GTG", Operation: "AES-256-IGE caller buffer", Direction: direction, Cache: Hot, Output: OutputCallerBuffer, Size: size, Round: round, Order: "caller-buffer", ElapsedNS: 100})
 			}
 		}
 		for _, direction := range []Direction{Encrypt, Decrypt} {
