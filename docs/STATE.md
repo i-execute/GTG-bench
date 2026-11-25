@@ -60,6 +60,12 @@
 - Unit coverage cancels a run after the first retained sample and verifies that a resumed run completes without duplicate sample keys. A local CLI resume of a completed GTG-only report was also exercised; it retained its samples and recorded the resume count.
 
 
+## Delivery checkpoint F
+
+- A production GTG-only suite completed at the current protocol: 20 fast reports, one 30-round full report, and five worker repetitions at one and two workers. Its verifier passed with `reports=31 legacy=0`. Virtualization, host-load, and worker-spread warnings remain retained rather than suppressed.
+- `gtg-bench kernels` completed 20 A/B/A/B rounds per available pair against the current GTG source checkout and wrote a CPU-keyed JSON/table result. It is an Intel KVM result only, not a Zen 4, Windows, or bare-metal claim.
+- Final Linux validation with Go 1.27.4 and `GOGC=20` passed package tests, vet, assembly-declaration vet, race, four cross-build targets, shell syntax, PowerShell UTF-8-without-BOM static checks, `git fsck --full`, diff checks, and author/committer verification. Native PowerShell execution remains unavailable on this Linux host.
+
 ## Required verification before delivery
 
 ```text
