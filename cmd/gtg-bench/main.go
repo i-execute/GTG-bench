@@ -25,6 +25,9 @@ func main() {
 		case "suite":
 			runSuite(os.Args[2:])
 			return
+		case "kernels":
+			runKernels(os.Args[2:])
+			return
 		}
 	}
 	runBenchmark(os.Args[1:])
@@ -125,6 +128,24 @@ func runSuite(arguments []string) {
 	for _, warning := range manifest.Warnings {
 		fmt.Println("warning:", warning)
 	}
+}
+
+func runKernels(arguments []string) {
+	flags := flag.NewFlagSet("gtg-bench kernels", flag.ExitOnError)
+	gtgDir := flags.String("gtg-dir", "", "path to a GTG source checkout")
+	output := flags.String("out", "kernels.json", "write kernel JSON report to path")
+	rounds := flags.Int("rounds", 20, "A/B/A/B rounds per candidate pair")
+	benchTime := flags.String("benchtime", "100ms", "Go benchmark duration for each invocation")
+	_ = flags.Parse(arguments)
+	if *rounds < 1 {
+		fail(fmt.Errorf("rounds must be positive"))
+	}
+	report, err := bench.RunKernels(bench.KernelOptions{GTGDir: *gtgDir, Output: *output, Rounds: *rounds, BenchTime: *benchTime, Progress: func(message string) { fmt.Println("[kernels]", message) }})
+	if err != nil {
+		fail(err)
+	}
+	fmt.Print(bench.KernelTable(report))
+	fmt.Println("kernel JSON:", *output)
 }
 
 func showEnvironment(env bench.Environment) {

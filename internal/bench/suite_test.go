@@ -13,6 +13,20 @@ func TestWorkerThroughputUsesPerWorkerIterations(t *testing.T) {
 	}
 }
 
+func TestWorkerMemoryCredibility(t *testing.T) {
+	report := Report{Samples: []Sample{{Library: "GTG", Operation: "AES-256-IGE", Size: 64 * 1024 * 1024, Workers: 2}}}
+	required := workerMemoryRequirement(report, 2)
+	if required == 0 {
+		t.Fatal("working-set estimate is empty")
+	}
+	if workerMemoryCredible(required*2-1, required) {
+		t.Fatal("accepted insufficient memory")
+	}
+	if !workerMemoryCredible(required*2, required) {
+		t.Fatal("rejected sufficient memory")
+	}
+}
+
 func TestSuiteTaskPlan(t *testing.T) {
 	tasks := suiteTasks(SuiteOptions{FastRuns: 20, IncludeFull: true, WorkerRepeats: 5, WorkerLevels: []int{1, 2}})
 	fast := 0

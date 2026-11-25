@@ -42,7 +42,9 @@
 - V2 reports now retain `rounds`, the fast approximation flag, per-sample duration target/qualification, output form, and iterations per worker. CSV preserves the same fields.
 - Python comparisons use the GTG allocated-output form. Caller-buffer GTG samples are separate, visibly labeled non-comparable API-form data.
 - With three qualified comparators, the current planned anchors are 720 fast samples and 26,100 full samples. The full expansion is deliberate: 30-round paired evidence and caller-buffer controls are retained rather than substituted by short runs.
-- Worker throughput is `size × iterations_per_worker × workers / wall_clock_seconds`; worker series with fewer visible CPUs than workers are marked not credible.
+- Worker throughput is `size × iterations_per_worker × workers / wall_clock_seconds`; worker series with fewer visible CPUs than workers or less than two times their estimated working set are marked unreliable.
+- Duration verification fails nonzero, lists affected cells, and reports the sub-threshold sample share as a percentage.
+- Added `gtg-bench kernels --gtg-dir <GTG-source> --out kernels.json`. It probes GTG dispatch variants and runs available pairs in 20 A/B/A/B rounds by default, then writes a complete interval table and JSON fastest-kernel selection keyed by CPU, direction, caller-buffer mode, and size.
 
 ## Delivery validation scope
 

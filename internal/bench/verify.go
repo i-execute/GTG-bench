@@ -255,7 +255,11 @@ func verifyDurations(samples []Sample) error {
 	if limit > 16 {
 		limit = 16
 	}
-	return fmt.Errorf("duration target violation: %d/%d samples below target; cells: %s", len(below), measured, strings.Join(below[:limit], ", "))
+	share := 0.0
+	if measured > 0 {
+		share = float64(len(below)) * 100 / float64(measured)
+	}
+	return fmt.Errorf("duration target violation: %d/%d samples below target (%.2f%%); cells: %s", len(below), measured, share, strings.Join(below[:limit], ", "))
 }
 
 type sampleKey struct {

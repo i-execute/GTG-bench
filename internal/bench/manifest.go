@@ -21,13 +21,15 @@ type ManifestEntry struct {
 }
 
 type WorkerSummary struct {
-	Workers      int     `json:"workers"`
-	Repeats      int     `json:"repeats"`
-	MedianMiBPS  float64 `json:"median_mib_per_s"`
-	Spread       float64 `json:"spread"`
-	Efficiency   float64 `json:"efficiency"`
-	Execution    string  `json:"execution"`
-	NoiseWarning string  `json:"noise_warning,omitempty"`
+	Workers             int     `json:"workers"`
+	Repeats             int     `json:"repeats"`
+	MedianMiBPS         float64 `json:"median_mib_per_s"`
+	Spread              float64 `json:"spread"`
+	Efficiency          float64 `json:"efficiency"`
+	Execution           string  `json:"execution"`
+	Reliable            bool    `json:"reliable"`
+	MemoryRequiredBytes uint64  `json:"memory_required_bytes"`
+	NoiseWarning        string  `json:"noise_warning,omitempty"`
 }
 
 type Manifest struct {

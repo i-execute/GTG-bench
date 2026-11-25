@@ -53,7 +53,7 @@ func TestVerifyRejectsDurationTargetViolation(t *testing.T) {
 	if err := WriteJSON(directory+"/report.json", report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(directory); err == nil || !strings.Contains(err.Error(), "duration target violation") {
+	if _, err := Verify(directory); err == nil || !strings.Contains(err.Error(), "duration target violation") || !strings.Contains(err.Error(), "100.00%") {
 		t.Fatalf("duration error = %v", err)
 	}
 }

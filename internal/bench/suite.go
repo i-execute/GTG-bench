@@ -257,6 +257,8 @@ func runSuiteTask(root string, task suiteTask, options SuiteOptions) (ManifestEn
 
 func summarizeWorkers(root string, entries []ManifestEntry) ([]WorkerSummary, []string, error) {
 	values := make(map[int][]float64)
+	requiredMemory := make(map[int]uint64)
+	availableMemory := make(map[int]uint64)
 	for _, entry := range entries {
 		if entry.Kind != "workers" || !entry.Completed {
 			continue
@@ -268,6 +270,14 @@ func summarizeWorkers(root string, entries []ManifestEntry) ([]WorkerSummary, []
 		throughput := workerThroughput(report)
 		if throughput > 0 {
 			values[entry.Workers] = append(values[entry.Workers], throughput)
+		}
+		need := workerMemoryRequirement(report, entry.Workers)
+		if need > requiredMemory[entry.Workers] {
+			requiredMemory[entry.Workers] = need
+		}
+		available := report.Environment.MemoryBytes
+		if available > 0 && (availableMemory[entry.Workers] == 0 || available < availableMemory[entry.Workers]) {
+			availableMemory[entry.Workers] = available
 		}
 	}
 	levels := make([]int, 0, len(values))
@@ -303,30 +313,63 @@ func summarizeWorkers(root string, entries []ManifestEntry) ([]WorkerSummary, []
 		if baseline > 0 {
 			efficiency = medianValue / baseline / float64(level)
 		}
-		summary := WorkerSummary{Workers: level, Repeats: len(measurements), MedianMiBPS: medianValue, Spread: spread, Efficiency: efficiency, Execution: "GTG goroutines; comparator processes excluded; CPython GIL classification not applicable"}
+		summary := WorkerSummary{Workers: level, Repeats: len(measurements), MedianMiBPS: medianValue, Spread: spread, Efficiency: efficiency, Execution: "GTG goroutines; comparator processes excluded; CPython GIL classification not applicable", Reliable: true, MemoryRequiredBytes: requiredMemory[level]}
 		if spread > 0.15 {
 			summary.NoiseWarning = "spread exceeds 15%"
 			warnings = append(warnings, fmt.Sprintf("worker level %d has spread %.1f%%", level, spread*100))
 		}
 		if runtime.NumCPU() < level {
-			if summary.NoiseWarning != "" {
-				summary.NoiseWarning += "; "
-			}
-			summary.NoiseWarning += "visible CPUs are fewer than workers; scaling series is not credible"
+			markWorkerUnreliable(&summary, "visible CPUs are fewer than workers; scaling series is not credible")
 			warnings = append(warnings, fmt.Sprintf("worker level %d exceeds %d visible CPUs", level, runtime.NumCPU()))
+		}
+		if !workerMemoryCredible(availableMemory[level], requiredMemory[level]) {
+			markWorkerUnreliable(&summary, "available memory is insufficient for the measured worker working set; scaling series is not credible")
+			warnings = append(warnings, fmt.Sprintf("worker level %d requires at least %d bytes of working-set headroom, memory is %d bytes", level, requiredMemory[level]*2, availableMemory[level]))
 		}
 		result = append(result, summary)
 	}
 	return result, warnings, nil
 }
 
+func markWorkerUnreliable(summary *WorkerSummary, message string) {
+	summary.Reliable = false
+	if summary.NoiseWarning != "" {
+		summary.NoiseWarning += "; "
+	}
+	summary.NoiseWarning += message
+}
+
+func workerMemoryRequirement(report Report, workers int) uint64 {
+	largest := 0
+	for _, sample := range report.Samples {
+		if sample.Library == "GTG" && sample.Operation == "AES-256-IGE" && sample.Workers == workers && sample.Size > largest {
+			largest = sample.Size
+		}
+	}
+	if largest == 0 || workers < 1 {
+		return 0
+	}
+	eviction := largest
+	if eviction < 8*1024*1024 {
+		eviction = 8 * 1024 * 1024
+	}
+	if eviction > 32*1024*1024 {
+		eviction = 32 * 1024 * 1024
+	}
+	return uint64(largest)*(uint64(workers)+2) + uint64(eviction)
+}
+
+func workerMemoryCredible(available, required uint64) bool {
+	return available == 0 || required == 0 || required <= available/2
+}
+
 func writeWorkerMarkdown(path string, summaries []WorkerSummary) error {
 	var builder strings.Builder
 	builder.WriteString("# Worker series\n\n")
-	builder.WriteString("GTG uses Go goroutines. Python comparators are separate processes and are excluded from this series; no CPython GIL claim applies. Throughput is size times iterations per worker times workers divided by wall-clock seconds.\n\n")
-	builder.WriteString("| Workers | Repeats | Median MiB/s | Spread | Efficiency | Warning |\n|---:|---:|---:|---:|---:|---|\n")
+	builder.WriteString("GTG uses Go goroutines. Python comparators are separate processes and are excluded from this series; no CPython GIL claim applies. Throughput is size times iterations per worker times workers divided by wall-clock seconds. A series is unreliable when workers exceed visible CPUs or the available memory cannot provide two times its measured working-set estimate.\n\n")
+	builder.WriteString("| Workers | Repeats | Median MiB/s | Spread | Efficiency | Reliable | Working set bytes | Warning |\n|---:|---:|---:|---:|---:|---|---:|---|\n")
 	for _, summary := range summaries {
-		builder.WriteString(fmt.Sprintf("| %d | %d | %.2f | %.2f%% | %.3f | %s |\n", summary.Workers, summary.Repeats, summary.MedianMiBPS, summary.Spread*100, summary.Efficiency, summary.NoiseWarning))
+		builder.WriteString(fmt.Sprintf("| %d | %d | %.2f | %.2f%% | %.3f | %t | %d | %s |\n", summary.Workers, summary.Repeats, summary.MedianMiBPS, summary.Spread*100, summary.Efficiency, summary.Reliable, summary.MemoryRequiredBytes, summary.NoiseWarning))
 	}
 	return os.WriteFile(path, []byte(builder.String()), 0600)
 }
