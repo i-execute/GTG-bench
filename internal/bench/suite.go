@@ -377,7 +377,8 @@ func writeWorkerMarkdown(path string, summaries []WorkerSummary) error {
 func workerThroughput(report Report) float64 {
 	for _, sample := range report.Samples {
 		if sample.Library == "GTG" && sample.Operation == "AES-256-IGE" && sample.Direction == Encrypt && sample.Cache == Hot && sample.Size == 1024*1024 && sample.Order == "baseline" && sample.ElapsedNS > 0 {
-			return float64(sample.Size*sample.Iterations*sample.Workers) / float64(sample.ElapsedNS) * 1e9 / (1024 * 1024)
+			bytes := float64(sample.Size) * float64(sample.Iterations) * float64(sample.Workers)
+			return bytes / float64(sample.ElapsedNS) * 1e9 / (1024 * 1024)
 		}
 	}
 	return 0
