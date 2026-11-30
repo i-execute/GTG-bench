@@ -22,11 +22,9 @@ Launchers obtain `SHA256SUMS`, verify the chosen archive before extracting it, a
 
 ## Local build
 
-Until GTG publishes an immutable tag for commit `545d0b7f8b1ad0e5ccbc28e9f3d12208e833ba13`, this repository deliberately uses a local `replace` in `go.mod`.
+The module requires the published immutable `github.com/i-execute/GTG v0.1.0` tag and has no local `replace` directive.
 
 ```sh
-git clone https://github.com/i-execute/GTG.git GTG
-git -C GTG checkout 545d0b7f8b1ad0e5ccbc28e9f3d12208e833ba13
 git clone https://github.com/i-execute/GTG-bench.git GTG-bench
 cd GTG-bench
 go test ./...

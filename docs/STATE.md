@@ -3,7 +3,7 @@
 ## Next client-layer benchmark program
 
 - Active branch: `next`, based on public GTG-bench `main` at `e5f0a294b71086472591d98cd5f81b9c9d70f15a`.
-- GTG dependency baseline: public `github.com/i-execute/GTG v0.1.0`.
+- GTG dependency baseline: public `github.com/i-execute/GTG v0.1.0`, resolved through the module proxy without a local replacement.
 - Current execution host: Linux amd64, Intel Xeon Processor at 2.60 GHz, two visible logical CPUs, KVM virtualization, Go 1.27.4 and Python 3.13.18. It is not the requested Windows Ryzen target. No Windows or Zen 4 measurement claim may be made from this host.
 - This repository may name public comparison libraries. The GTG repository must not contain comparison-library names or materials.
 - Credentials remain environment-only. They must not be written into sources, reports, raw samples, cache markers, commits, release assets, or CI configuration.

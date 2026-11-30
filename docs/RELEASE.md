@@ -4,8 +4,8 @@ This repository is prepared locally only. It has not been pushed by the build pr
 
 ## Preconditions
 
-1. Create an immutable GTG release tag at commit `545d0b7f8b1ad0e5ccbc28e9f3d12208e833ba13` before changing this repository from its local `replace` dependency. The required GTG tag for the first public GTG-bench release is `v0.1.0`.
-2. Update `go.mod` to require that GTG tag and remove the local `replace` only after the tag is visible to the Go module proxy.
+1. Confirm that the immutable `github.com/i-execute/GTG v0.1.0` tag remains available through the Go module proxy.
+2. Keep `go.mod` pinned to that immutable tag and do not add a local `replace` directive to release material.
 3. Run all validation commands in the release checklist below on a clean checkout.
 4. Review `git log`, `git status --ignored`, and the prohibited-material scan before publication.
 
