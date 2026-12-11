@@ -89,6 +89,10 @@ A result is local to the machine, software versions, process state, and environm
 
 GTG MTProto Seal/Open measurements cover the public bounded core primitive and are not compared to Python libraries. They are reported as local GTG operation rows, not cross-library rankings. `--workers N` with `N > 1` measures independent GTG AES-IGE workers as one wall-clock worker group, records total operation count and worker count, and disables Python comparator pairs. MTProto Seal/Open rows currently require the default single-worker mode. The harness does not test protocol integration, networking, Telegram compatibility, memory safety beyond the libraries' public calls, or production readiness. AES-256-IGE is unauthenticated; this is a benchmark, not a recommendation to design new protocols with IGE.
 
+## Cross-language suite (Bot API + MTProto + TL)
+
+In addition to the AES-256-IGE lab (`cmd/gtg-bench`), `benchmarks/` hosts the standalone cross-language loopback benchmark suite comparing GTG against Rust (`teloxide`, `grammers`) and Python (`aiogram`, `kurigram` + `tgcrypto`) across Bot API, binary TL, full MTProto 2.0 pipelines, and rotating multi-`auth_key` split `Seal`/`Open` workloads (`-mode mtproto-rotated`). See [benchmarks/README.md](benchmarks/README.md) for runner instructions and [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for measured results.
+
 ## Releasing and removal
 
 See `docs/RELEASE.md` for the exact publication procedure and `docs/BUILD.md` for build-configuration selection. To remove the tool, delete its user cache with the launcher `--clean` or remove the cache directory listed above. Delete generated `reports/` manually if desired. No service-side state exists because the tool has no telemetry.

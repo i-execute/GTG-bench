@@ -7,3 +7,14 @@ dist/
 *.pgo
 __pycache__/
 *.pyc
+.venv/
+benchmarks/bin/
+benchmarks/rs/target/
+benchmarks/py/.venv/
+benchmarks/results/
+benchmarks/results.json
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
