@@ -71,7 +71,8 @@ func cacheRoot() string {
 }
 
 func findPython() string {
-	for _, candidate := range []string{"python3", "python"} {
+	fallback := ""
+	for _, candidate := range []string{"python3.13", "python3.14", "python3", "python"} {
 		path, err := exec.LookPath(candidate)
 		if err != nil {
 			continue
@@ -87,11 +88,16 @@ func findPython() string {
 		if len(parts) == 2 {
 			minor, minorErr = strconv.Atoi(parts[1])
 		}
-		if len(parts) == 2 && majorErr == nil && minorErr == nil && (major > 3 || major == 3 && minor >= 9) {
-			return path
+		if len(parts) == 2 && majorErr == nil && minorErr == nil {
+			if major > 3 || (major == 3 && minor >= 13) {
+				return path
+			}
+			if fallback == "" && major == 3 && minor >= 9 {
+				fallback = path
+			}
 		}
 	}
-	return ""
+	return fallback
 }
 
 func preparePython(progress func(string)) (*pythonHarness, error) {
