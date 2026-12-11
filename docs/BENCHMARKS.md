@@ -75,4 +75,28 @@ Measured on the same Windows x86-64 host (Go 1.27.4, Rust 1.98.1 `teloxide 0.17`
 | 64 KiB | 721.3 MiB/s | 818.5 MiB/s | 383.4 MiB/s |
 | 512 KiB | 722.1 MiB/s | 815.4 MiB/s | 383.5 MiB/s |
 
+## AES-256-IGE comparison: GTG vs GoyGram, cryptg, and TgCrypto
+
+Measured with `go run ./cmd/gtg-bench --fast --plain` on the same Ryzen 5 5500H host under WSL (`linux/amd64`, Go 1.27.4, Python 3.13.8, `GTG@caeafbd`, `GoyGram 0.8.32`, `cryptg 0.6.0`, `TgCrypto 1.2.5`, hot cache, 1 worker, medians in MiB/s):
+
+| Size | Direction | GTG (`caller_buffer`) | GTG (`allocated`) | GoyGram 0.8.32 | cryptg 0.6.0 | TgCrypto 1.2.5 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 16 B | encrypt | **921.0** | 408.5 | 55.1 | 56.1 | 31.3 |
+| 16 B | decrypt | **1,155.2** | 469.3 | 80.7 | 56.5 | 31.8 |
+| 64 B | encrypt | **1,484.8** | 681.9 | 262.4 | 168.7 | 110.4 |
+| 64 B | decrypt | **1,709.1** | 717.9 | 273.1 | 181.0 | 103.4 |
+| 1 KiB | encrypt | **1,238.4** | 856.5 | 880.8 | 549.0 | 246.4 |
+| 1 KiB | decrypt | **1,200.1** | 834.6 | 893.3 | 591.1 | 242.7 |
+| 16 KiB | encrypt | **1,235.2** | 846.1 | 1,100.5 | 622.1 | 263.7 |
+| 16 KiB | decrypt | **1,200.8** | 835.5 | 1,116.3 | 689.1 | 269.2 |
+| 256 KiB | encrypt | **1,194.7** | 715.3 | 1,079.2 | 546.1 | 259.5 |
+| 256 KiB | decrypt | **1,154.6** | 710.5 | 1,081.5 | 669.1 | 269.6 |
+| 1 MiB | encrypt | **1,177.2** | 812.7 | 765.1 | 512.9 | 239.4 |
+| 1 MiB | decrypt | **1,147.0** | 788.9 | 1,001.5 | 619.5 | 261.8 |
+
+Notes:
+- `GTG (caller_buffer)` reuses a caller-owned output slice (the mode used internally by GTG's MTProto transport and file transfer), performing zero per-call heap allocations and zero pre-zeroing; it leads all three Python/C/Rust comparators across all 12 tested sizes and directions.
+- `GTG (allocated)` allocates a fresh `make([]byte, size)` slice on every iteration to match the Python `bytes` return API shape; Go's mandatory heap zero-fill (`memclr`) and GC pressure reduce 16 KiB–1 MiB throughput relative to CPython `PyBytes` allocation (`PyBytes_FromStringAndSize(NULL, size)`), which does not zero-initialize the output buffer before writing ciphertext.
+- Re-run locally with `go run ./cmd/gtg-bench --fast` (or `--full`).
+
 The Go, Rust and Python driver commands are in the [benchmark instructions](../benchmarks/README.md).
