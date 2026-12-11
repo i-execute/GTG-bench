@@ -1,4 +1,4 @@
-github.com/i-execute/GTG v0.0.0-20261210113142-ab6042740f71 h1:1likRXIjySUXwxMfIXYYS554KLTVKPfc+nKdnLhgcX4=
-github.com/i-execute/GTG v0.0.0-20261210113142-ab6042740f71/go.mod h1:ZAYGv0IgujC6I4xwep1DHhbDA7gr95C00NHDb2mBlaE=
+github.com/i-execute/GTG v0.2.0 h1:bqNMVYStC9pfi6GI2qRW8Ob5+xbNxeXPIk+SO4w/IpM=
+github.com/i-execute/GTG v0.2.0/go.mod h1:I9IpP74shgGOvQTn/ZqMwOveQLM3RmP6u2ekEFj9tuU=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
 golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
