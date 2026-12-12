@@ -1,5 +1,5 @@
-github.com/i-execute/GTG v0.2.1-0.20261211131809-caeafbd08fd7 h1:l0kvtENvjzxbuqUDNh/STJlMvE1Cv6BqsIqQA6qZhwg=
-github.com/i-execute/GTG v0.2.1-0.20261211131809-caeafbd08fd7/go.mod h1:I9IpP74shgGOvQTn/ZqMwOveQLM3RmP6u2ekEFj9tuU=
+github.com/i-execute/GTG v0.2.0 h1:bqNMVYStC9pfi6GI2qRW8Ob5+xbNxeXPIk+SO4w/IpM=
+github.com/i-execute/GTG v0.2.0/go.mod h1:I9IpP74shgGOvQTn/ZqMwOveQLM3RmP6u2ekEFj9tuU=
 golang.org/x/crypto v0.54.0 h1:YLIA59K4fiNzHzjnZt2tUJQjQtUWfWbeHBqKtk3eScw=
 golang.org/x/crypto v0.54.0/go.mod h1:KWL8ny2AZdGR2cWmzeHrp2azQPGogOv+HeQaVEXC2dk=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
